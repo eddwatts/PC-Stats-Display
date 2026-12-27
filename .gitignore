@@ -1,0 +1,22 @@
+.pio/
+.vscode/
+.DS_Store
+bin/
+dist/
+build/
+**/target/
+*.exe
+*.pdb
+*.elf
+*.bin
+*.hex
+*.map
+*.log
+installer/payload/
+installer/output/
+__pycache__/
+*.pyc
+
+# Include the two verified official PawnIO modules in this source release.
+!sensor-service/modules/AMDFamily17.bin
+!sensor-service/modules/IntelMSR.bin

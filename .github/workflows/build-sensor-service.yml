@@ -1,0 +1,51 @@
+name: Build Windows service-only installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'sensor-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    name: Compile Rust and Inno Setup
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Select Windows MSVC Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+          cargo --version
+
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          $known = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          if (-not @($known | Where-Object { Test-Path -LiteralPath $_ }).Count) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Build and check service-only installer
+        shell: pwsh
+        run: .\installer\Build-Installer.ps1
+
+      - name: Upload installer (unsigned build artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PC-Stats-SensorService-0.3.8-win-x64
+          path: installer/output/PC-Stats-SensorService-Setup-0.3.8-win-x64.exe
+          if-no-files-found: error
+          retention-days: 30

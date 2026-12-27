@@ -1,0 +1,16 @@
+name: Portable display and release checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run portable display firmware tests
+        run: bash firmware/tests/run_tests.sh
+      - name: Check release/installer sources
+        run: python3 tests/verify_release.py
