@@ -1,34 +1,21 @@
-# GitHub release draft — v0.6.1-preview.1
+# GitHub release draft — v0.6.3-preview.1
 
-**PC Stats Display v0.6.1** with **Rust Windows sensor service v0.3.8**.
+**PC Stats Display firmware v0.6.3** with **PC Stats Rust Sensor Service v0.3.10**.
 
-## Features
+This is a pre-release for the JC4827W543N/R/C ESP32-S3 screens. Features: local PC telemetry, optional Mini IPMI GPU cable temperatures, per-boot graphs, 12h flash log and CSV export with optional UTC time anchors.
 
-- Standalone ESP32-S3 480 × 272 monitor for compatible Guition N/R/C boards.
-- Six standard system readings and touchscreen historical graphs on touch models.
-- Persistent flash log with `getcsv` USB export; UTC time anchors supplied
-  by the service for optional absolute timestamps.
-- Automatically discovered GPU cable A/B temperatures from a compatible
-  PC Mini IPMI v0.4.6+; each disappears after five seconds without a reading.
-- `fahrenheit`, `celsius` and `units` USB commands. Display/graphs convert;
-  telemetry, persistent records and CSV temperatures stay in Celsius.
-- Sensor-service-only Windows Inno Setup project and a GitHub Actions workflow
-  to build its installer without installing EmojiPad tray/Studio.
+### Review fixes
 
-## Validation status
+- Corrected USB CDC CSV export for both 11 and 14 columns.
+- Temperature history graphs preserve peaks, including brief cable-connector temperature excursions.
+- Nominal 1 Hz samples use a 900 ms jitter tolerance.
+- Flash log attempts recovery after a failed write without requiring a reboot.
+- Dedicated `PCStatsSensorService` Windows service name; installer rejects concurrent legacy EmojiPad provider.
+- HID telemetry is sent immediately after a new sampled snapshot.
+- Expanded CI to validate firmware target builds, Rust build and CSV downloader against actual firmware output.
 
-**Source preview, not a binary hardware-validated release.** Portable C++
-firmware tests and source consistency checks pass. Full PlatformIO/ESP32 builds,
-Windows Rust/MSVC build, Inno Setup install/upgrade/uninstall and physical
-USB/display tests must still be completed before marking a release stable.
+### Compatibility and safety
 
-## Installation note
+Celsius remains the wire/log/CSV unit. Fahrenheit is a display-only option. Older displays without optional metadata support receive their existing six readings. The renamed standalone service is **not** an in-place upgrade of a service installed by EmojiPad: uninstall or migrate intentionally after testing. No Windows binary or ESP32 firmware binary is included in this source package.
 
-The standalone service uses the same **`EmojiPadSensorService` Windows service
-identity** as EmojiPad. Do not install it over an existing EmojiPad-managed
-service. The included installer preflight is designed to refuse this case.
-
-Display firmware uses a new flash partition layout for its logging journal.
-Back up existing display data before changing partition tables.
-
-**Optional companion:** https://github.com/eddwatts/PC-Mini-IPMI
+**Pre-release:** hardware, installer execution, firmware target builds, and Windows Rust build have not been verified in the local package environment. Check GitHub Actions before distributing binaries.

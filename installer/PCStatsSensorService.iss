@@ -1,4 +1,4 @@
-#define AppVersion "0.3.8"
+#define AppVersion "0.3.10"
 #define PawnHash "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
 #if FileExists(AddBackslash(SourcePath) + "payload\ThirdParty\PawnIO_setup.exe")
 #define IncludePawnIO 1
@@ -44,7 +44,7 @@ Source: "SensorService.ico"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "THIRD_PARTY.md"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "LGPL-2.1.txt"; DestDir: "{app}\setup"; Flags: ignoreversion
-Source: "payload\SensorService\EmojiPadSensorService.exe"; DestDir: "{app}\setup\SensorService"; Flags: ignoreversion
+Source: "payload\SensorService\PCStatsSensorService.exe"; DestDir: "{app}\setup\SensorService"; Flags: ignoreversion
 Source: "payload\SensorService\service.conf"; DestDir: "{app}\setup\SensorService"; Flags: ignoreversion
 Source: "payload\SensorService\modules\AMDFamily17.bin"; DestDir: "{app}\setup\SensorService\modules"; Flags: ignoreversion
 Source: "payload\SensorService\modules\IntelMSR.bin"; DestDir: "{app}\setup\SensorService\modules"; Flags: ignoreversion
@@ -63,8 +63,8 @@ var
 procedure ManagerLog(const S: String; const Error, FirstLine: Boolean);
 begin
   Log(S);
-  if Pos('EMOJIPAD_ERROR: ', S) = 1 then
-    ManagerDetail := Copy(S, Length('EMOJIPAD_ERROR: ') + 1, 1500);
+  if Pos('PCSTATS_ERROR: ', S) = 1 then
+    ManagerDetail := Copy(S, Length('PCSTATS_ERROR: ') + 1, 1500);
 end;
 
 function Manager(const Script, Params: String; var ExitCode: Integer): Boolean;

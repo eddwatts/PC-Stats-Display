@@ -1,6 +1,6 @@
 # Third-party components and licensing
 
-This service-only package derives its installer layout and service-management logic from the user's MIT-licensed EmojiPad project, and shares the v0.3.8 Rust telemetry service. The project software licence does not replace third-party licence obligations.
+This service-only package derives its installer layout and service-management logic from the user's MIT-licensed EmojiPad project, and shares the v0.3.10 Rust telemetry service. The project software licence does not replace third-party licence obligations.
 
 - **Official PawnIO Modules 0.2.11**: two unchanged, optional driver-dependent binary modules shipped in `sensor-service/modules`. Their upstream source is https://github.com/namazso/PawnIO.Modules/tree/0.2.11 under **LGPL 2.1 or later** (included as `installer/LGPL-2.1.txt`). Verified SHA256 values:
   - `AMDFamily17.bin`: `DAE74615761B78BDF064DFB3E136252DDCC6FC727D88F14738D0E5800D427A91`

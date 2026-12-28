@@ -1,6 +1,6 @@
 # Windows sensor service (Rust)
 
-**Source baseline:** `EmojiPad Sensor Service v0.3.8` from the current EmojiPad desktop suite. It is a standalone Windows service and does **not** require Studio or the tray application to stay open.
+**Source baseline:** `PC Stats Rust Sensor Service v0.3.9`, with an EmojiPad-compatible telemetry protocol. It is a standalone Windows service and does **not** require Studio or the tray application to stay open.
 
 ## Why a native service?
 
@@ -24,7 +24,7 @@ Driver-limited or unsupported readings are marked unavailable rather than guesse
 
 - **PC Stats / EmojiPad:** verified HID telemetry interface; an ESP32 renders the received values on its own LCD. The service sends sensor data, not a video feed or streamed screen image.
 - **PC Mini IPMI:** serial identity/registration and Scarab-compatible telemetry. The service is designed to transmit readings only, **not** power/reset/configuration commands.
-- **Multiple consumers:** the v0.3.8 service can broadcast to multiple verified displays while operating a registered Mini IPMI. USB device identity checks reduce accidental writes to unrelated devices, but are not cryptographic authentication.
+- **Multiple consumers:** the v0.3.9 service can broadcast to multiple verified displays while operating a registered Mini IPMI. USB device identity checks reduce accidental writes to unrelated devices, but are not cryptographic authentication.
 
 Other applications must not simultaneously own the Mini IPMI's serial port. Avoid opening a Serial Monitor while testing the Windows service's Mini IPMI connection.
 
@@ -32,7 +32,7 @@ Other applications must not simultaneously own the Mini IPMI's serial port. Avoi
 
 ### Recommended: packaged installer
 
-The related EmojiPad Windows installer includes a **Sensor service only** installation mode for PC Stats / Mini IPMI, without installing the Studio/tray UI. It handles service registration and updates. Administrator rights are needed to install a Windows service and optional driver modules; ordinary data collection runs without an interactive dashboard.
+The standalone PC Stats Windows installer installs `PCStatsSensorService` without Studio or the tray UI. Its preflight refuses installation beside the legacy `EmojiPadSensorService`, to avoid two processes competing for USB devices. The older EmojiPad installer still has its own service-only mode. It handles service registration and updates. Administrator rights are needed to install a Windows service and optional driver modules; ordinary data collection runs without an interactive dashboard.
 
 ### Developer source build
 
@@ -40,7 +40,7 @@ Use the current Rust `sensor-service` source directory, **not** the older v0.3.4
 
 ```powershell
 .\Build.ps1
-.\EmojiPadSensorService.exe --list-devices
+.\PCStatsSensorService.exe --list-devices
 ```
 
 The repository source contains scripts for an isolated console test and Windows service installation:
@@ -66,7 +66,7 @@ The `service.conf` file allows sensor/driver configuration and sampling settings
 - It does not implement a replacement for the Mini IPMI's ESP32 hardware power logic.
 - It does not issue force-off or reset commands through the Mini IPMI telemetry path.
 - It does not guarantee all temperature readings on every CPU/GPU model.
-- The optional E6 UTC sync is now supplied to PC Stats v0.6.1. Both device uptime and, when synchronised, UTC epoch milliseconds appear in the exported CSV.
+- The optional E6 UTC sync is now supplied to PC Stats v0.6.2. Both device uptime and, when synchronised, UTC epoch milliseconds appear in the exported CSV.
 - It is not a network-accessible cloud monitoring agent and does not require an account.
 
 ## Acceptance tests
@@ -77,7 +77,7 @@ Verify on the actual PC: service auto-start, device identity detection, both dev
 
 Linux sensor-service previews have been explored in related development work, but they are not the same as the tested Windows service release. Describe Linux/Steam Deck support as **experimental/in development** until device detection, hardware sensors, service packaging and all USB transports are validated.
 
-## Optional Mini IPMI GPU cable telemetry (v0.3.8)
+## Optional Mini IPMI GPU cable telemetry (v0.3.9)
 
 After verifying the exact Mini IPMI USB serial identity, the service sends only
 `THERMAL_DATA?` approximately every two seconds. The firmware responds with
@@ -90,3 +90,9 @@ A display must advertise `X/1` in its HID capability response before the
 service sends E5 hostname, E6 UTC or E7 cable data. Older EmojiPads and PC
 Stats displays receive the unchanged E3 base telemetry and optional E4 CPU/GPU
 identity packets only. No full EmojiPad firmware has been modified in this build.
+
+## Standalone service migration
+
+The standalone provider changed its Windows SCM name and binary to `PCStatsSensorService` in 0.3.9. The earlier `EmojiPadSensorService` must not run concurrently. The installer refuses a machine that already has the legacy registration; it does not silently take over or delete another product's service.
+
+The registry paths `SOFTWARE\EmojiPadSensorService\MiniIPMI` and `SOFTWARE\EmojiPadSensorService\Runtime`, the `EmojiPad.Sensors.v1` named pipe, and the process singleton mutex are retained for compatibility with existing device registration and the EmojiPad consumer. This is intentional even though the Windows service name is now different. Test a controlled migration before changing any existing deployment.

@@ -1,8 +1,8 @@
-# EmojiPad PC Stats v0.6.1 — 10-minute graphs, touch calibration and persistent flight recorder
+# EmojiPad PC Stats v0.6.2 — 10-minute graphs, touch calibration and persistent flight recorder
 
 **Source update** based on the v0.5.1 build-fix package. The original six-reading HID packet remains unchanged. Three optional metadata messages (hostname, UTC, cable temperatures) require the updated Rust service. The existing USB HID + CDC composite device and all six gauges remain.
 
-## Changes in v0.6.1
+## Changes in v0.6.2
 
 - Replace the top-left PC STATUS heading with the Windows hostname when available. Status and NEW RUN/CAL controls now share the top-right header.
 - Show optional Mini IPMI GPU cable A/B temperatures in two small GPU-row buttons; tap either to open its 10-minute to 12-hour history graph. The buttons are hidden individually until a valid reading is received, and vanish when telemetry is stale (5 seconds).
@@ -64,7 +64,7 @@ been verified on physical hardware.**
 
 ## What is new
 
-- **12 hours in PSRAM** at up to 1 sample/second: 43,201 timestamped samples x 20 bytes = **864,020 bytes**. Sensors keep recording while the graph is open. Faster-than-1-second reports are coalesced. No PC-side changes.
+- **12 hours in PSRAM** at up to 1 sample/second: 43,201 timestamped samples x 24 bytes = **1,036,824 bytes**. Sensors keep recording while the graph is open. Reports spaced less than 900 ms apart are coalesced to tolerate nominal 1 Hz scheduling jitter. No PC-side changes.
 - **Touch graphs** on R (XPT2046 resistive) and C (GT911 capacitive): tap a gauge, choose **10m, 30m, 1h, 3h, 6h, 12h**, tap the chart to inspect a real reading, tap the upper-right **X** to return. The 12-hour graph uses 241 display points (3 minutes per bin), but point inspection searches the original 1-second samples. Full graph refresh is limited to once every five seconds to preserve responsiveness.
 - **Power-loss-tolerant circular log** in a dedicated **960 KiB flash partition**. Each sensor snapshot is recorded in a compact 20-byte entry with a CRC16 checksum, and each 4 KiB sector has a sequence-numbered CRC32 header. The partition holds up to **48,720** records, equivalent to approximately **13.5 hours at 1 Hz** for base readings alone; the optional cable and UTC records use some additional space, with cable writes rate-limited to ~15 seconds. Older sectors are erased and reused automatically; no bulk erases during ordinary operation.
 - A **telemetry_lost** marker is recorded when incoming reports time out and a **telemetry_resumed** marker appears when they return. This is useful for distinguishing a PC-service hang/restart from an ESP32 reboot. A **BOOT event** is written on ESP32 startup, including the ESP32's numeric reset reason (`esp_reset_reason()`). Data from before an ESP32 reboot/power cut is retained in flash. Corrupted or partially written records are rejected at recovery, which skips a torn tail rather than rewriting it.
@@ -85,11 +85,9 @@ Logging 1 sample/second would be expensive for NVS or repeated file rewrites. Th
 
 If power fails *during* a 20-byte write, only that incomplete entry is at risk; already committed records remain readable. An ESP32 reset reason can help distinguish watchdog, brownout or software resets. **A crash may not leave a final crash marker**, because the processor can stop before another write; look at the last sample followed by the next boot event.
 
-## Critical limitation: timestamps after a reboot
+## Timestamp limitations after a reboot
 
-The ESP32 records `millis()` uptime in each sample and a `boot` marker at each restart. This identifies ordering and timings **within each boot**, even if the PC service died before the display did. **It cannot know how long the power was off, or give actual UK/local clock timestamps** without a time source. The CSV includes a separate `boot` sequence number. If you later supply PC-side source, an occasional clock-sync message could add actual wall-clock timestamps without changing the sensor sampling rate.
-
-**The on-screen 12-hour graph is for the current boot only.** Historical readings from before a reset remain in flash and are accessible by `getcsv`; the firmware does *not* stitch separate boot timelines into a misleading continuous time graph. A New Run clears the RAM graph as well as logically starting fresh flash history.
+The logger records ESP32 uptime and boot markers. When the service sends UTC anchors, `getcsv` reconstructs `utc_epoch_ms` for readings on the **same boot**. Unsynchronised readings have blank UTC cells. It cannot measure how long power was absent between boots, nor infer missing samples during an outage. See `docs/OPTIONAL_TELEMETRY_PROTOCOL.md`.
 
 ## CSV export
 

@@ -9,7 +9,7 @@ $installer=$PSScriptRoot
 $root=Split-Path $installer -Parent
 $service=Join-Path $root 'sensor-service'
 $stage=Join-Path $installer 'payload'
-$version='0.3.8'
+$version='0.3.10'
 if (-not [Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem) { throw 'Use Windows x64 PowerShell.' }
 if ($PawnIOInstaller) { $IncludePawnIO=$true }
 if (-not $InnoCompiler) {
@@ -45,11 +45,11 @@ foreach($n in $expected.Keys){
 # Build and run native Windows tests BEFORE creating an installer payload.
 & (Join-Path $service 'Build.ps1')
 if($LASTEXITCODE -ne 0){throw 'Rust service build failed'}
-$exe=Join-Path $service 'EmojiPadSensorService.exe'
+$exe=Join-Path $service 'PCStatsSensorService.exe'
 if(-not (Test-Path -LiteralPath $exe -PathType Leaf) -or (Get-Item -LiteralPath $exe).Length -le 0){throw 'Compiled service executable missing/empty'}
 if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
 foreach($f in @('SensorService','SensorService\modules','ThirdParty')){New-Item -ItemType Directory -Path (Join-Path $stage $f) -Force|Out-Null}
-Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'SensorService\EmojiPadSensorService.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'SensorService\PCStatsSensorService.exe')
 Copy-Item -LiteralPath (Join-Path $service 'service.conf') -Destination (Join-Path $stage 'SensorService\service.conf')
 foreach($n in $expected.Keys){
     Copy-Item -LiteralPath (Join-Path $service "modules\$n") -Destination (Join-Path $stage "SensorService\modules\$n")

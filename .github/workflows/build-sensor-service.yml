@@ -45,7 +45,7 @@ jobs:
       - name: Upload installer (unsigned build artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: PC-Stats-SensorService-0.3.8-win-x64
-          path: installer/output/PC-Stats-SensorService-Setup-0.3.8-win-x64.exe
+          name: PC-Stats-SensorService-0.3.10-win-x64
+          path: installer/output/PC-Stats-SensorService-Setup-0.3.10-win-x64.exe
           if-no-files-found: error
           retention-days: 30

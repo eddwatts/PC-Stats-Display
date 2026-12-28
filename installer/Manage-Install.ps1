@@ -12,11 +12,12 @@ $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.Window
 if(-not [Environment]::Is64BitProcess -or -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
     throw '64-bit administrator required.'
 }
-$name='EmojiPadSensorService'
+$name='PCStatsSensorService'
+$legacyServiceName='EmojiPadSensorService'
 $root=Join-Path $env:ProgramFiles 'PC Stats Sensor Service'
 $slots=Join-Path $root 'ServiceSlots'
 $legacyRust=Join-Path $env:ProgramFiles 'EmojiPadRustSensorService'
-$exeName='EmojiPadSensorService.exe'
+$exeName='PCStatsSensorService.exe'
 $legacyExeName='EmojiPadRustSensorService.exe'
 $a=Join-Path $slots 'A'
 $b=Join-Path $slots 'B'
@@ -44,12 +45,12 @@ function Check-Tree([string]$dir) {
     }
 }
 function Check-Processes($old) {
-    $console=@(Get-Process -Name EmojiPadRustSensorService,EmojiPadSensorService -ErrorAction SilentlyContinue | Where-Object { -not $old -or $_.Id -ne $old.ProcessId })
+    $console=@(Get-Process -Name EmojiPadRustSensorService,EmojiPadSensorService,PCStatsSensorService -ErrorAction SilentlyContinue | Where-Object { -not $old -or $_.Id -ne $old.ProcessId })
     if ($console.Count) { throw 'Close the standalone service console test before continuing.' }
 }
 function Check-Existing($old) {
     if ($old) {
-        if ($old.PathName -notin $known) {throw "Existing $name is managed by another installation (e.g. EmojiPad). It is already the shared service; no changes made: $($old.PathName)"}
+        if ($old.PathName -notin $known) {throw "Existing $name is managed by another installation (e.g. EmojiPad). No changes made: $($old.PathName)"}
         if ($old.StartName -notin @('LocalSystem','NT AUTHORITY\SYSTEM')) {throw 'Custom service account: migrate manually.'}
         if ($old.State -notin @('Running','Stopped')) {throw 'Service busy. Retry when Running or Stopped.'}
     }
@@ -103,6 +104,10 @@ function Same-File([string]$one,[string]$two){
     Check-Tree $a; Check-Tree $b
     Ordinary $legacyRust
     $old=Service
+    $legacy=Get-CimInstance -ClassName Win32_Service -Filter "Name='$legacyServiceName'"
+    if($legacy -and $Mode -in @('Preflight','Install')) {
+        throw 'The existing EmojiPadSensorService already provides shared telemetry. Uninstall or migrate it deliberately before installing PCStatsSensorService; no service has been changed.'
+    }
     Check-Processes $old
     if($Mode -in @('UninstallPreflight','Uninstall')){
         if($old -and $old.PathName -notin $owned -and $old.PathName.IndexOf($slots,[StringComparison]::OrdinalIgnoreCase) -ge 0){throw 'Unexpected service command line refers to a managed slot; refusing removal.'}
@@ -187,7 +192,7 @@ function Same-File([string]$one,[string]$two){
             Change-ServicePath $new $(if($oldMode -eq 'Automatic'){''}else{'Automatic'})
             $changed=$true
         }else{
-            New-Service -Name $name -BinaryPathName $new -DisplayName 'PC Stats / EmojiPad Sensor Service' -Description 'Read-only native hardware telemetry' -StartupType Automatic | Out-Null
+            New-Service -Name $name -BinaryPathName $new -DisplayName 'PC Stats Sensor Service' -Description 'Read-only native hardware telemetry' -StartupType Automatic | Out-Null
             $changed=$true
         }
         if((Service).PathName -ne $new){throw 'Service path verification failed.'}
@@ -213,7 +218,7 @@ function Same-File([string]$one,[string]$two){
     $message=[string]$_
     # The installer captures the real error, including failures before preflight.
     # No persistent stale error file and no additional writes during preflight.
-    Write-Output ("EMOJIPAD_ERROR: $message")
+    Write-Output ("PCSTATS_ERROR: $message")
     Write-Error -ErrorAction Continue $message
     exit 1
 }

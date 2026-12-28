@@ -1,6 +1,6 @@
 # PC Stats display firmware
 
-**Source baseline:** `PC Stats Display v0.6.1` for the Guition **JC4827W543N/R/C** family: 4.3-inch 480×272 ESP32-S3, 4 MB flash, 8 MB PSRAM. This is a dedicated monitor firmware, **not** the full EmojiPad keyboard/macro firmware.
+**Source baseline:** `PC Stats Display v0.6.2` for the Guition **JC4827W543N/R/C** family: 4.3-inch 480×272 ESP32-S3, 4 MB flash, 8 MB PSRAM. This is a dedicated monitor firmware, **not** the full EmojiPad keyboard/macro firmware.
 
 The display renders sensor readings locally. It receives host telemetry from the shared Windows Rust sensor service over USB HID and simultaneously exposes a USB CDC serial port for diagnostics, calibration and CSV export. No separate display application, tray UI or microSD storage is required.
 
@@ -45,7 +45,7 @@ A separate **960 KiB raw flash partition** stores a power-loss-tolerant circular
 
 ## Time and CSV semantics
 
-Data is timestamped using **ESP32 uptime (`uptime_ms`) and a boot sequence number**. The recorder does not know the real date/time or the duration of a power outage between ESP32 boots. Do not interpret its CSV as absolute UTC/local timestamps or merge separate boots into a continuous wall-clock timeline without another time source.
+Data is timestamped using **ESP32 uptime (`uptime_ms`) and a boot sequence number**. The recorder does not know the real date/time or the duration of a power outage between ESP32 boots. With the optional service UTC anchor, CSV records from that boot may include `utc_epoch_ms`; without a valid anchor the UTC field is blank. Do not infer the duration of power-off intervals.
 
 Serial command on the display's **run-mode COM port**, with CR/LF and DTR:
 
@@ -126,7 +126,7 @@ available, plus explicit `cable_sample` and `time_sync` event records. Existing
 or migration occurs. The extra records modestly reduce retention at very high
 sample rates, but the telemetry service normally sends every two seconds.
 
-## v0.6.1 display unit and optional cable behaviour
+## v0.6.2 display unit and optional cable behaviour
 
 - `fahrenheit` and `celsius` over the PC Stats USB CDC serial port select a
   persistent display-only temperature unit. `units` reports the current setting.

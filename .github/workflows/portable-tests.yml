@@ -1,4 +1,4 @@
-name: Portable display and release checks
+name: PC Stats firmware, service and CSV validation
 on:
   push:
   pull_request:
@@ -7,10 +7,52 @@ permissions:
 jobs:
   host-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Run portable display firmware tests
+      - name: Run firmware portable tests
         run: bash firmware/tests/run_tests.sh
-      - name: Check release/installer sources
+      - name: Generate a real 14-column firmware CSV fixture
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/src firmware/tests/test_persistent_log.cpp -o "$RUNNER_TEMP/pcstats-csv-test"
+          "$RUNNER_TEMP/pcstats-csv-test" --fixture "$RUNNER_TEMP/from-firmware.csv"
+      - name: Test PowerShell downloader against 14-column, legacy and truncated CSV
+        shell: pwsh
+        run: ./firmware/tests/test_csv_export.ps1 -FixturePath (Join-Path $env:RUNNER_TEMP 'from-firmware.csv')
+      - name: Check installer and release consistency
         run: python3 tests/verify_release.py
+  esp32-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [pcstats, pcstats_r, pcstats_c]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO
+        run: python -m pip install platformio
+      - name: Compile ESP32-S3 firmware
+        run: pio run -d firmware -e ${{ matrix.board }}
+  windows-rust:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select MSVC Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+      - name: Run Rust unit tests and compile service
+        shell: pwsh
+        working-directory: sensor-service
+        run: |
+          cargo test --locked --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE -ne 0){throw 'Rust tests failed'}
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE -ne 0){throw 'Rust service build failed'}
+          if(-not (Test-Path 'target/x86_64-pc-windows-msvc/release/PCStatsSensorService.exe')){throw 'Service executable missing'}
