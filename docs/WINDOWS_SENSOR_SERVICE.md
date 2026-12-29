@@ -1,6 +1,6 @@
 # Windows sensor service (Rust)
 
-**Source baseline:** `PC Stats Rust Sensor Service v0.3.9`, with an EmojiPad-compatible telemetry protocol. It is a standalone Windows service and does **not** require Studio or the tray application to stay open.
+**Shared source:** [PC Stats Sensor Service v0.3.10](https://github.com/eddwatts/PC-Stats-SensorService), with an EmojiPad-compatible telemetry protocol. It is a standalone Windows service and does **not** require Studio or the tray application to stay open.
 
 ## Why a native service?
 
@@ -24,7 +24,7 @@ Driver-limited or unsupported readings are marked unavailable rather than guesse
 
 - **PC Stats / EmojiPad:** verified HID telemetry interface; an ESP32 renders the received values on its own LCD. The service sends sensor data, not a video feed or streamed screen image.
 - **PC Mini IPMI:** serial identity/registration and Scarab-compatible telemetry. The service is designed to transmit readings only, **not** power/reset/configuration commands.
-- **Multiple consumers:** the v0.3.9 service can broadcast to multiple verified displays while operating a registered Mini IPMI. USB device identity checks reduce accidental writes to unrelated devices, but are not cryptographic authentication.
+- **Multiple consumers:** the shared service can broadcast to multiple verified displays while operating a registered Mini IPMI. USB device identity checks reduce accidental writes to unrelated devices, but are not cryptographic authentication.
 
 Other applications must not simultaneously own the Mini IPMI's serial port. Avoid opening a Serial Monitor while testing the Windows service's Mini IPMI connection.
 
@@ -32,11 +32,11 @@ Other applications must not simultaneously own the Mini IPMI's serial port. Avoi
 
 ### Recommended: packaged installer
 
-The standalone PC Stats Windows installer installs `PCStatsSensorService` without Studio or the tray UI. Its preflight refuses installation beside the legacy `EmojiPadSensorService`, to avoid two processes competing for USB devices. The older EmojiPad installer still has its own service-only mode. It handles service registration and updates. Administrator rights are needed to install a Windows service and optional driver modules; ordinary data collection runs without an interactive dashboard.
+The standalone PC Stats Windows installer installs `PCStatsSensorService` without Studio or the tray UI. It can safely migrate recognised Rust installations of the legacy `EmojiPadSensorService` with explicit approval, preserving configuration and existing Mini IPMI registration. Current EmojiPad Setup delegates to the same installer. Unknown registrations and two registered services require manual review; do not run competing providers. Administrator rights are needed to install a Windows service and optional driver modules; ordinary data collection runs without an interactive dashboard.
 
 ### Developer source build
 
-Use the current Rust `sensor-service` source directory, **not** the older v0.3.4 standalone archive. On Windows 10/11 x64 with Rust MSVC tooling and supported Windows SDK:
+Use the `sensor-service/` subdirectory in the canonical [PC-Stats-SensorService](https://github.com/eddwatts/PC-Stats-SensorService) checkout at tag `sensor-v0.3.10`, not the historical bundled source. On Windows 10/11 x64 with Rust MSVC tooling and supported Windows SDK:
 
 ```powershell
 .\Build.ps1

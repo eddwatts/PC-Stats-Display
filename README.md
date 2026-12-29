@@ -49,7 +49,7 @@ The R and C versions support touch graphs. The N version displays the gauges, bu
 
 ## Getting started
 
-1. On a Windows PC, install the standalone service using the **Windows installer built from [`installer/`](installer/)**, or the related EmojiPad installer in its existing *Sensor service only* mode (it still uses the legacy `EmojiPadSensorService` identity). **Do not install both services**: this standalone installer uses `PCStatsSensorService` and refuses installation if the legacy `EmojiPadSensorService` exists.
+1. Install [PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService/releases), or use current EmojiPad Setup. Both use the same independent Windows service, `PCStatsSensorService`. The standalone installer can replace recognised legacy `EmojiPadSensorService` installations with explicit approval; do not run two providers.
 2. Open the [`firmware/`](firmware/) folder in PlatformIO. Build the appropriate `pcstats`, `pcstats_r` or `pcstats_c` environment. The supplied PowerShell builder is another option.
 3. **Back up the display first:** this firmware reuses the previous SPIFFS partition for its persistent log. Flash the matching partition table, not just an application-only image.
 4. Plug the display into a USB data port. The service transmits sensor telemetry over HID, with a separate CDC serial connection for logging/export.
@@ -63,17 +63,26 @@ Example log export:
 
 ## Windows sensor service (Rust)
 
-The source is in [`sensor-service/`](sensor-service/) and the **service-only Inno Setup project** is in [`installer/`](installer/). On a Windows x64 developer PC with the Rust MSVC toolchain, Visual Studio C++ Build Tools and Inno Setup 6.3+/7:
+The service source, Windows installer and release workflow are maintained in
+[PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService).
+Only one running provider is needed for EmojiPad, PC Stats Display and Mini IPMI.
+
+For a local developer build, the compatibility wrapper builds the pinned shared
+source (see [shared build instructions](SHARED-SENSOR-SERVICE.md)):
 
 ```powershell
 .\installer\Build-Installer.ps1
 ```
 
-This builds/tests the v0.3.10 service and emits `installer/output/PC-Stats-SensorService-Setup-0.3.10-win-x64.exe`. If Inno Setup is not installed, install it or pass `-InnoCompiler` with the path to `ISCC.exe`.
+This resolves the `sensor-v0.3.10` tag, runs the canonical build, then copies
+`PC-Stats-SensorService-Setup-0.3.10-win-x64.exe` and its SHA-256 checksum to
+`installer/output/`. Rust MSVC, Visual Studio C++ Build Tools and Inno Setup
+6.3+/7 are required. For ordinary installation use the shared release's
+standalone installer; no Studio or tray is required.
 
-**Only the source/build scripts are in this repository ZIP:** the Windows executable installer must be compiled on Windows, either locally or using the included [GitHub Actions workflow](.github/workflows/build-sensor-service.yml). The installer is *service-only*; it does not ship the full EmojiPad tray, Studio or updater.
-
-The installer is deliberately independent from EmojiPad's existing installation entry and folder, and refuses to run alongside the older `EmojiPadSensorService` to prevent two telemetry providers from competing. If you already have an EmojiPad service, use that for compatible core telemetry. The extra cable/time features require a sufficiently recent provider; do not run both services together. Any migration to the renamed service must be deliberate.
+The new installer can migrate known legacy Rust services while preserving
+configuration and Mini IPMI registration. Unknown/custom registrations or
+two existing service names require manual review.
 
 ## Logging limitation
 
@@ -82,15 +91,15 @@ The ESP32 always stores **uptime and boot sequence**. With service v0.3.10 conne
 ## Repository contents
 
 - `firmware/` — ESP32 PlatformIO source v0.6.3, host-side tests and USB CSV export.
-- `sensor-service/` — Rust Windows telemetry service v0.3.10 and checksum-verified optional PawnIO modules.
-- `installer/` — buildable Inno Setup service-only Windows installer, inherited from the EmojiPad installation flow.
+- `sensor-service.version` — pinned shared service version.
+- `installer/` — compatibility wrapper for the canonical service-only installer.
 - `docs/` — detailed firmware and Windows service notes.
 
 ## Safety and status
 
 This is a developer/hobbyist release. The USB telemetry service does not operate motherboard power/reset. Never load unsigned or untrusted kernel drivers to obtain CPU temperatures; the signed PawnIO driver is optional. A new flash partition table can destroy existing data on the display. Windows builds, service lifecycle operations and real hardware behaviour require Windows hardware testing.
 
-Project software is [MIT licensed](LICENSE); third-party modules, driver and dependencies retain their original licences. Read [`installer/THIRD_PARTY.md`](installer/THIRD_PARTY.md).
+Project software is [MIT licensed](LICENSE); third-party modules, driver and dependencies retain their original licences. Read the [shared service third-party notices](https://github.com/eddwatts/PC-Stats-SensorService/blob/main/installer/THIRD_PARTY.md).
 
 ### Display temperature units (v0.6.3)
 
