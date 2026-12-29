@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <lvgl.h>
+#include <SPI.h>
 #include "board.h"
 #include "touch_calibration.h"
 
@@ -47,7 +48,6 @@ class StatsTouch {
   lv_point_t last_{0,0};
   pcstats::RawTouchPoint lastRaw_{0,0};
 #if defined(PCSTATS_TOUCH_RESISTIVE)
-  SPIClass spi_{HSPI}; // SPI3, separate from the display QSPI host.
   XPT2046_Touchscreen resistive_{38,3};
   pcstats::TouchAffine matrix_{};
   bool calibrated_=false;
@@ -275,11 +275,14 @@ public:
 #endif
   }
 
-  bool begin(lv_display_t* display) {
+  bool begin(lv_display_t* display,SPIClass& spi) {
+    (void)spi;
 #if defined(PCSTATS_TOUCH_RESISTIVE)
-    if(!resistive_.begin(spi_)) return false;
-    spi_.end();
-    spi_.begin(12,13,11,38); // SCK, MISO, MOSI, CS
+    pinMode(SDCARD_CS,OUTPUT);digitalWrite(SDCARD_CS,HIGH);
+    pinMode(TOUCH_SPI_CS,OUTPUT);digitalWrite(TOUCH_SPI_CS,HIGH);
+    if(!resistive_.begin(spi)) return false;
+    spi.end();
+    if(!spi.begin(SDCARD_SCK,SDCARD_MISO,SDCARD_MOSI,TOUCH_SPI_CS))return false;
     resistive_.setRotation(PCSTATS_R_ROTATION);
     loadCalibration();
 #elif defined(PCSTATS_TOUCH_CAPACITIVE)

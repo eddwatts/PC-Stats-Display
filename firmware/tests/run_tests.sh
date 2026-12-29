@@ -7,3 +7,5 @@ for test in test_telemetry test_display_state test_identity test_history test_hi
   c++ -std=c++17 -Wall -Wextra -Werror -I../src "$test.cpp" -o "$out/$test"
   "$out/$test"
 done
+c++ -std=c++17 -Wall -Wextra -Werror -I../src -Isd_stubs test_recording_buffer.cpp -o "$out/test_recording_buffer"
+"$out/test_recording_buffer"

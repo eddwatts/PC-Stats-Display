@@ -15,7 +15,13 @@
 #define LCD_H    272
 
 
-// Touch pins are in touch_input.h (selected per R/C/N build); no SD, speaker or radio.
+// Same TF socket as Guition full EmojiPad. R touch shares this SPI bus.
+#define SDCARD_CS 10
+#define SDCARD_SCK 12
+#define SDCARD_MISO 13
+#define SDCARD_MOSI 11
+#define TOUCH_SPI_CS 38
+// Probe at boot, never format. Boards without a usable slot fall back to flash.
 #ifndef PCSTATS_ROTATION
 #define PCSTATS_ROTATION 0
 #endif

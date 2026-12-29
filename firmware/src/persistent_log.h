@@ -125,7 +125,7 @@ class PersistentLog {
   }
 
  public:
-  bool begin(LogFlashRegion& partition) {
+  bool begin(LogFlashRegion& partition,bool createIfEmpty=true) {
     region_=&partition;
     sectorCount_=region_->bytes()/LOG_SECTOR_BYTES;
     ready_=false; writeable_=false;
@@ -140,10 +140,10 @@ class PersistentLog {
         ready_=true;
       }
     }
-    if(!ready_) return rotate(1);
+    if(!ready_) return createIfEmpty&&rotate(1);
     activeSeq_=newest.seq;
     generation_=newest.generation;
-    if(!readSector(active_)) return false;
+    if(!readSector(active_)){ready_=false;return false;}
     activeRows_=0;
     writeable_=true;
     for(;activeRows_<LOG_RECORDS_PER_SECTOR;++activeRows_) {
@@ -181,23 +181,37 @@ class PersistentLog {
     if(!rotate(nextGeneration)) return false;
     return event(LOG_NEW_RUN,uptimeMs,0);
   }
-  bool append(const LogRecord& unsealed) {
-    if(!ready_) return false;
-    if(!writeable_ || activeRows_>=LOG_RECORDS_PER_SECTOR) {
-      if(!rotate(generation_)) { writeable_=false; return false; }
+  // Contiguous CRC-sealed records, bounded to 128 per invocation and split
+  // only at erase-sector boundaries. Return the confirmed committed prefix.
+  // A failed NOR write may have programmed some complete records: verify
+  // those bytes and never retry programming a torn slot.
+  size_t appendBatch(const LogRecord* input,size_t count) {
+    if(!ready_||!input||!count||count>128)return 0;
+    size_t done=0;
+    while(done<count){
+      if(!writeable_||activeRows_>=LOG_RECORDS_PER_SECTOR){
+        if(!rotate(generation_)){writeable_=false;return done;}
+      }
+      size_t n=count-done;
+      const size_t room=LOG_RECORDS_PER_SECTOR-activeRows_;
+      if(n>room)n=room;
+      for(size_t i=0;i<n;++i){LogRecord sealed=input[done+i];logSeal(sealed);memcpy(sectorBuf_+i*sizeof(sealed),&sealed,sizeof(sealed));}
+      const size_t offset=active_*LOG_SECTOR_BYTES+sizeof(LogSectorHeader)+activeRows_*sizeof(LogRecord);
+      if(!region_->write(offset,sectorBuf_,n*sizeof(LogRecord))){
+        size_t prefix=0;
+        for(;prefix<n;++prefix){
+          LogRecord readback{};
+          if(!region_->read(offset+prefix*sizeof(LogRecord),&readback,sizeof(readback))||
+             memcmp(&readback,sectorBuf_+prefix*sizeof(LogRecord),sizeof(readback)))break;
+        }
+        activeRows_+=prefix;done+=prefix;writeable_=false;
+        return done;
+      }
+      activeRows_+=n;done+=n;
     }
-    LogRecord row=unsealed;
-    logSeal(row);
-    const size_t offset=active_*LOG_SECTOR_BYTES +
-                        sizeof(LogSectorHeader) + activeRows_*sizeof(LogRecord);
-    if(!region_->write(offset,&row,sizeof(row))) {
-      // Protect previous valid records if the write was torn.
-      writeable_=false;
-      return false;
-    }
-    ++activeRows_;
-    return true;
+    return done;
   }
+  bool append(const LogRecord& unsealed) { return appendBatch(&unsealed,1)==1; }
   bool event(LogKind kind, uint32_t ms, uint16_t reason) {
     LogRecord row{};
     row.uptimeMs=ms;

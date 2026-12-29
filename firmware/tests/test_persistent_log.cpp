@@ -182,14 +182,21 @@ int main(int argc, char** argv) {
   extra.values[6]=375;extra.values[7]=412;
   assert(extended.sample(extra,1000));
   assert(extended.sampleCables(extra,1000));
+  // Include the new status events in the real firmware-generated fixture
+  // used by the Windows CSV exporter tests.
+  assert(extended.event(LOG_CABLE_FAULT,2000,1));
+  assert(extended.event(LOG_CABLE_GAP,12000,200));
   PersistentSnapshot extendedCsv;
   std::vector<LogRecord> extendedCopy(4*LOG_RECORDS_PER_SECTOR);
   gather(extended,extendedCsv,extendedCopy);
   uint32_t extendedBoot=0;
   format(extendedCsv,0,extendedBoot);
-  assert(extendedCsv.rowCount()==4);
+  format(extendedCsv,1,extendedBoot); // Advance boot number before testing subsequent rows.
+  assert(extendedCsv.rowCount()==6);
   assert(format(extendedCsv,3,extendedBoot).find(",37.5,41.2,1760000000623\r\n")!=std::string::npos);
   assert(format(extendedCsv,4,extendedBoot).find(",37.5,41.2,1760000000623\r\n")!=std::string::npos);
+  assert(format(extendedCsv,5,extendedBoot)=="1,1,cable_fault,2000,,,,,,,,,,1760000001623\r\n");
+  assert(format(extendedCsv,6,extendedBoot)=="1,1,cable_gap_warning,12000,,,,,,,,,,1760000011623\r\n");
   if(argc==3 && std::string(argv[1])=="--fixture") {
     std::ofstream out(argv[2],std::ios::binary);
     assert(out.good());

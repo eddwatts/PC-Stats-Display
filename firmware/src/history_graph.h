@@ -89,8 +89,9 @@ class HistoryGraph {
     lv_obj_set_style_border_width(chart_,0,0);
     lv_obj_set_style_pad_all(chart_,5,0);
     lv_chart_set_type(chart_,LV_CHART_TYPE_LINE);
-    // LVGL draws a disc at every sample by default: hide items, leave lines.
-    lv_obj_set_style_size(chart_,0,0,LV_PART_ITEMS);
+    // LVGL 9.6: sample markers are INDICATOR, series lines are ITEMS.
+    // A zero marker size removes circles without removing the plotted line.
+    lv_obj_set_style_size(chart_,0,0,LV_PART_INDICATOR);
     lv_obj_set_style_line_width(chart_,2,LV_PART_ITEMS);
     lv_chart_set_point_count(chart_,PLOT_POINTS);
     lv_chart_set_div_line_count(chart_,4,4);

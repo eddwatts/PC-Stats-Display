@@ -1,4 +1,4 @@
-// PC Stats Display 0.6.3 - 10m default graphs, 12h log, touch calibration.
+// PC Stats Display 0.6.3 - 10m default graphs, 12h graph, SD/flash recorder, preview.3.
 // Existing USB HID telemetry unchanged. No PC sensor-service changes.
 #include <Arduino.h>
 #include <FS.h> // Arduino USB framework's transitive header dependency.
@@ -9,6 +9,7 @@
 #include <Arduino_GFX_Library.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <esp_random.h>
 #include <lvgl.h>
 #include "USB.h"
 #include "USBHID.h"
@@ -20,6 +21,7 @@
 #include "history.h"
 #include "persistent_log.h"
 #include "persistent_log_esp.h"
+#include "sd_recording.h"
 #include "history_graph.h"
 #include "touch_input.h"
 
@@ -35,34 +37,74 @@ static pcstats::DisplayState state(0);
 
 static StatusDashboard dashboard;
 static StatsTouch touch;
+static SPIClass storageSpi(HSPI);
 static pcstats::History history;
 static EspLogPartition logPartition;
 static pcstats::PersistentLog flashLog;
 static pcstats::PersistentSnapshot savedCsv;
 static pcstats::HistoryEntry* historyStore = nullptr;
-static bool logHealthy = false;
-static uint32_t nextLogRetryMs = 0;
-static constexpr uint32_t LOG_RETRY_INTERVAL_MS = 5000u;
-static void noteLogFailure(uint32_t now) {
-  logHealthy=false;
-  nextLogRetryMs=now+LOG_RETRY_INTERVAL_MS;
+static pcstats::RecordingClock recordingClock;
+static pcstats::RecordingQueue recordingQueue;
+static pcstats::FlashBatch flashBatch;
+static SdRecording sdLog;
+static bool usingSd=false,sdFailed=false,flashBootWritten=false;
+static bool logHealthy=false;
+static uint32_t nextLogRetryMs=0;
+static constexpr uint32_t LOG_RETRY_INTERVAL_MS=5000u;
+static uint16_t bootReason=0;
+static bool exportMemoryOk=false;
+enum class ExportState { Idle, Preparing, Copying, Sending, SdSending, TextSending };
+enum class ExportTarget { Auto, Flash, SdLatest, SdDay, List };
+static ExportState exportState=ExportState::Idle;
+static ExportTarget exportTarget=ExportTarget::Auto;
+static uint32_t exportDay=0,exportBytes=0,exportRead=0,exportStarted=0,exportProgress=0;
+static bool exportMarker=false;
+static uint8_t exportBuffer[4096]{};
+static size_t exportFill=0,exportOffset=0;
+static void noteLogFailure(uint32_t now){
+  logHealthy=false;nextLogRetryMs=now+LOG_RETRY_INTERVAL_MS;
 }
-static void retryLog(uint32_t now) {
-  if(logHealthy || int32_t(now-nextLogRetryMs)<0) return;
-  // A failed record must not permanently disable logging. The journal knows
-  // how to rotate away from torn slots while preserving earlier valid records.
-  if(flashLog.ready()) logHealthy=flashLog.recover();
-  else logHealthy=logPartition.begin() && flashLog.begin(logPartition) &&
-                  flashLog.boot(now,static_cast<uint16_t>(esp_reset_reason()));
-  if(!logHealthy) nextLogRetryMs=now+LOG_RETRY_INTERVAL_MS;
+static bool beginFlash(){
+  if(!flashLog.ready()&&!(logPartition.begin()&&flashLog.begin(logPartition)))return false;
+  if(!flashLog.recover())return false;
+  if(!flashBootWritten){
+    // If the boot marker was already committed to SD, add a per-boot marker
+    // before the first fallback row. Otherwise the shared queue contains it.
+    if(!(recordingQueue.count()&&recordingQueue.at(0).kind==pcstats::LOG_BOOT)&&
+       !flashLog.boot(0,bootReason))return false;
+    flashBootWritten=true;
+  }
+  return true;
 }
-static bool exportMemoryOk = false;
-enum class ExportState { Idle, Copying, Sending };
-static ExportState exportState = ExportState::Idle;
+static void fallback(uint32_t now){
+  usingSd=false;sdFailed=true;logHealthy=false;nextLogRetryMs=now;
+  recordingQueue.requestFlush();
+}
+static void queueEvent(pcstats::LogKind kind,uint32_t ms,uint16_t detail=0){
+  recordingQueue.push({ms,recordingClock.at(ms),{},kind,detail});
+}
+static void queueSample(const pad_telemetry::Sample& sample,uint32_t ms){
+  recordingQueue.push({ms,recordingClock.at(ms),sample,pcstats::LOG_SAMPLE,0});
+}
+static void serviceRecording(uint32_t now){
+  if(!usingSd&&!logHealthy&&int32_t(now-nextLogRetryMs)>=0){
+    logHealthy=beginFlash();
+    if(!logHealthy)nextLogRetryMs=now+LOG_RETRY_INTERVAL_MS;
+  }
+  if(!logHealthy)return;
+  sdLog.today(pcstats_daily::dayOf(recordingClock.at(now)));
+  if(recordingQueue.due(now)){
+    if(usingSd){
+      if(!sdLog.append(recordingQueue))fallback(now);
+    }else if(!flashBatch.pump(flashLog,recordingQueue))noteLogFailure(now);
+  }else if(usingSd&&exportState==ExportState::Idle){
+    if(!sdLog.pruneOne())fallback(now);
+  }
+}
 static uint32_t csvBoot = 0;
 static uint32_t lastGraphRefreshMs = 0;
 static lv_obj_t* resetDialog = nullptr;
-static bool shownLogHealthy = true;
+static bool shownLogHealthy = true,shownSdActive=false;
 static uint8_t shownCableFaults=0;
 static bool shownCableGapWarning=false;
 static size_t csvLineIndex = 0;
@@ -81,8 +123,6 @@ static bool seenCables=false;
 static pcstats::CableGap cableGap;
 static uint8_t previousCableFaults=0;
 static bool previousGapWarning=false;
-static uint32_t lastCableLogMs=0;
-static uint8_t lastCableLogValid=0;
 static char hostTitle[37]="PC STATUS";
 static pcstats_units::TemperatureUnit temperatureUnit=pcstats_units::TemperatureUnit::Celsius;
 static void loadTemperatureUnit(){
@@ -135,11 +175,70 @@ static void openCalibration();
 // Other commands are acknowledged explicitly only when requested.
 static bool newRecording() {
   if(!logHealthy || exportState != ExportState::Idle) return false;
-  if(!flashLog.newRun(millis())) { noteLogFailure(millis()); return false; }
+  if(usingSd){
+    // On SD, preserve the 30-day archive, add a run marker and clear graphs.
+    queueEvent(pcstats::LOG_NEW_RUN,millis());
+  }else{
+    // Explicit manual run reset: commit pending samples before switching
+    // the existing flash generation. Bound the work / preserve old run on error.
+    recordingQueue.requestFlush();
+    for(unsigned i=0;i<16&&recordingQueue.count()&&logHealthy;++i)serviceRecording(millis());
+    if(recordingQueue.count()||!logHealthy)return false;
+    if(!flashLog.newRun(millis())) {noteLogFailure(millis());return false;}
+    flashBatch.reset();
+  }
   if(historyStore) history.attach(historyStore,pcstats::HISTORY_CAPACITY);
   return true;
 }
-
+static void requestExport(ExportTarget target,uint32_t day=0){
+  exportTarget=target;exportDay=day;exportStarted=exportProgress=millis();
+  recordingQueue.requestFlush();exportState=ExportState::Preparing;
+}
+static void exportError(const char* text){
+  statsCdc.print("ERROR ");statsCdc.print(text);statsCdc.print("\r\n");
+  exportState=ExportState::Idle;
+}
+static void prepareExport(){
+  if(recordingQueue.count()){
+    if(uint32_t(millis()-exportStarted)>=15000u)exportError("recording buffer could not be flushed; retry");
+    return;
+  }
+  const bool flash=exportTarget==ExportTarget::Flash||
+       (exportTarget==ExportTarget::Auto&&!usingSd);
+  if(flash){
+    // When logging to SD, inspect an existing journal without creating or
+    // writing a new one. Its previous recordings remain accessible.
+    if(!flashLog.ready()&&!(logPartition.begin()&&flashLog.begin(logPartition,false))){
+      exportError("no readable flash history");return;
+    }
+    if(exportMemoryOk&&savedCsv.begin(flashLog)){
+      exportState=ExportState::Copying;exportProgress=millis();return;
+    }
+    exportError("flash log or CSV memory unavailable");return;
+  }
+  if(exportTarget==ExportTarget::List){
+    uint32_t days[64];size_t count=0;
+    if(sdLog.mounted()&&!sdLog.list(days,64,count)){exportError("SD listing unavailable");return;}
+    exportFill=0;exportOffset=0;
+    for(size_t i=0;i<count;++i){
+      char name[16];pcstats_daily::date(days[i],name,sizeof(name));
+      int n=snprintf(reinterpret_cast<char*>(exportBuffer)+exportFill,sizeof(exportBuffer)-exportFill,"DAY %s\r\n",name);
+      if(n<=0||size_t(n)>=sizeof(exportBuffer)-exportFill){exportError("too many dates");return;}
+      exportFill+=size_t(n);
+    }
+    constexpr char end[]="DAYS_END\r\n";
+    memcpy(exportBuffer+exportFill,end,sizeof(end)-1);exportFill+=sizeof(end)-1;
+    exportState=ExportState::TextSending;exportProgress=millis();return;
+  }
+  if(exportTarget!=ExportTarget::SdDay){
+    uint32_t days[64];size_t count=0;
+    if(!sdLog.list(days,64,count)||!count){exportError("no daily SD recordings");return;}
+    exportDay=days[0];
+  }
+  if(!sdLog.size(exportDay,exportBytes)){exportError("SD recording unavailable or incomplete");return;}
+  exportRead=0;exportOffset=exportFill=0;exportMarker=false;
+  exportState=ExportState::SdSending;exportProgress=millis();
+}
 static void checkCsvCommand() {
   if(!statsCdc) {
     exportState=ExportState::Idle;
@@ -155,10 +254,21 @@ static void checkCsvCommand() {
     if(ch=='\r' || ch=='\n') {
       if(!commandOverflow && commandLength) {
         command[commandLength]='\0';
-        if(strcmp(command,"getcsv")==0 && exportState==ExportState::Idle) {
-          if(flashLog.ready() && exportMemoryOk && savedCsv.begin(flashLog))
-            exportState=ExportState::Copying;
-          else statsCdc.print("ERROR log or CSV memory unavailable\r\n");
+        if(strcmp(command,"getcsv")==0&&exportState==ExportState::Idle){
+          requestExport(ExportTarget::Auto);
+        }else if(strcmp(command,"getcsv flash")==0&&exportState==ExportState::Idle){
+          requestExport(ExportTarget::Flash);
+        }else if(strcmp(command,"getcsv sd")==0&&exportState==ExportState::Idle){
+          requestExport(ExportTarget::SdLatest);
+        }else if(strncmp(command,"getcsv ",7)==0&&exportState==ExportState::Idle){
+          uint32_t day;
+          if(pcstats_daily::parseDate(command+7,day))requestExport(ExportTarget::SdDay,day);
+          else statsCdc.print("ERROR use getcsv YYYY-MM-DD, unsynced, sd or flash\r\n");
+        }else if(strcmp(command,"listdays")==0&&exportState==ExportState::Idle){
+          requestExport(ExportTarget::List);
+        }else if(strcmp(command,"logstatus")==0&&exportState==ExportState::Idle){
+          statsCdc.printf("LOG backend=%s healthy=%d sd_mounted=%d sd_failed=%d pending=%u gaps=%lu interval_ms=60000 loss_ms=6000\r\n",
+             usingSd?"SD":"FLASH",int(logHealthy),int(sdLog.mounted()),int(sdFailed),recordingQueue.count(),(unsigned long)recordingQueue.dropped());
         } else if((strcmp(command,"fahrenheit")==0 || strcmp(command,"celsius")==0) &&
                   exportState==ExportState::Idle) {
           const auto requested=strcmp(command,"fahrenheit")==0 ?
@@ -220,9 +330,36 @@ static void checkCsvCommand() {
 
 static void sendCsvChunk() {
   if(exportState==ExportState::Idle || !statsCdc) return;
+  if(exportState==ExportState::Preparing){prepareExport();return;}
+  // Never hold an SD file open across loop passes. If the PC abandons the
+  // stream, release snapshot protection; no partial export marker is emitted.
+  if(uint32_t(millis()-exportProgress)>15000u){exportState=ExportState::Idle;return;}
+  if(exportState==ExportState::SdSending||exportState==ExportState::TextSending){
+    if(exportOffset==exportFill){
+      if(exportState==ExportState::TextSending||exportMarker){exportState=ExportState::Idle;return;}
+      exportOffset=0;
+      if(exportRead<exportBytes){
+        exportFill=exportBytes-exportRead;
+        if(exportFill>sizeof(exportBuffer))exportFill=sizeof(exportBuffer);
+        if(!sdLog.read(exportDay,exportRead,exportBuffer,exportFill,exportBytes)){
+          exportError("SD read failed");return;
+        }
+        exportRead+=exportFill;
+      }else{
+        exportFill=pcstats_daily::end(exportDay,exportBytes,reinterpret_cast<char*>(exportBuffer),sizeof(exportBuffer));
+        exportMarker=true;
+        if(!exportFill){exportError("SD export marker failed");return;}
+      }
+    }
+    const int available=statsCdc.availableForWrite();if(available<=0)return;
+    size_t n=exportFill-exportOffset;if(n>512)n=512;if(n>size_t(available))n=available;
+    const size_t wrote=statsCdc.write(exportBuffer+exportOffset,n);
+    if(wrote){exportOffset+=wrote;exportProgress=millis();}
+    return;
+  }
   if(exportState==ExportState::Copying) {
     // Snapshot two 4 KB flash sectors per pass, allowing HID/display to run.
-    savedCsv.pump(2);
+    savedCsv.pump(2);exportProgress=millis();
     if(savedCsv.failed()) {
       statsCdc.print("ERROR snapshot failed or sector overwritten\r\n");
       exportState=ExportState::Idle;
@@ -253,7 +390,7 @@ static void sendCsvChunk() {
         reinterpret_cast<const uint8_t*>(csvLine+csvLineOffset),chunk);
     if(!wrote) return;
     csvLineOffset+=wrote;
-    budget-=wrote;
+    budget-=wrote;exportProgress=millis();
   }
 }
 
@@ -281,7 +418,7 @@ static void showResetDialog(lv_event_t*) {
   lv_label_set_text(title,"START NEW RECORDING?");
   lv_obj_align(title,LV_ALIGN_TOP_MID,0,-4);
   auto* warning=lv_label_create(resetDialog);
-  lv_label_set_text(warning,"Old run hidden from CSV. Export first!");
+  lv_label_set_text(warning,usingSd?"SD archive kept. Clear graphs/new run?":"Old run hidden from CSV. Export first!");
   lv_obj_align(warning,LV_ALIGN_TOP_MID,0,25);
   auto* cancel=lv_button_create(resetDialog);
   lv_obj_set_pos(cancel,24,71); lv_obj_set_size(cancel,145,35);
@@ -397,12 +534,12 @@ static bool render(pcstats::Phase phase) {
   const uint8_t cableFaults=(phase==pcstats::Phase::Live && seenCables &&
      pcstats_ext::fresh(millis(),lastCables.received))?lastCables.faults:0;
   const bool cableGapWarning=cableGap.warning();
-  if (initialPaint || phase != shownPhase || sensors != shownSensors || logHealthy != shownLogHealthy ||
+  if (initialPaint || phase != shownPhase || sensors != shownSensors || logHealthy != shownLogHealthy || usingSd!=shownSdActive ||
       cableFaults!=shownCableFaults || cableGapWarning!=shownCableGapWarning) {
     const char *message = "WAIT";
     uint32_t color = 0xE9B65B;
     if (phase == pcstats::Phase::Live) {
-      message = sensors ? "LIVE" : "NO DATA";
+      message = sensors ? (usingSd?"SD LIVE":"FL LIVE") : "NO DATA";
       color = sensors ? 0x5BD47A : 0xE9B65B;
     } else if (phase == pcstats::Phase::Lost || phase == pcstats::Phase::Asleep) {
       message = "LOST";
@@ -417,7 +554,7 @@ static bool render(pcstats::Phase phase) {
     lv_obj_set_width(statusLabel,65);
     shownPhase = phase;
     shownSensors = sensors;
-    shownLogHealthy=logHealthy;
+    shownLogHealthy=logHealthy;shownSdActive=usingSd;
     shownCableFaults=cableFaults;
     shownCableGapWarning=cableGapWarning;
     dirty = true;
@@ -477,19 +614,26 @@ void setup() {
     savedCsv.attach(csvStore,pcstats::LOG_MAX_RECORDS);
     exportMemoryOk=true;
   }
-  logHealthy=logPartition.begin() && flashLog.begin(logPartition) &&
-             flashLog.boot(millis(),static_cast<uint16_t>(esp_reset_reason()));
-  if(!logHealthy) noteLogFailure(millis());
   buildDashboard();
   loadTemperatureUnit();
   loadCableBaseline();
-  if(!touch.begin(disp)) fatalDisplay("Touch controller failed");
+  pinMode(SDCARD_CS,OUTPUT);digitalWrite(SDCARD_CS,HIGH);
+  if(!touch.begin(disp,storageSpi)) fatalDisplay("Touch controller failed");
+#if !defined(PCSTATS_TOUCH_RESISTIVE)
+  const bool spiReady=storageSpi.begin(SDCARD_SCK,SDCARD_MISO,SDCARD_MOSI,SDCARD_CS);
+#else
+  const bool spiReady=true; // StatsTouch initialised the same SPI object.
+  digitalWrite(TOUCH_SPI_CS,HIGH);
+#endif
+  bootReason=static_cast<uint16_t>(esp_reset_reason());
+  usingSd=spiReady&&sdLog.begin(storageSpi,SDCARD_CS,esp_random());
+  logHealthy=usingSd;
+  queueEvent(pcstats::LOG_BOOT,millis(),bootReason);
+  if(!usingSd){logHealthy=beginFlash();if(!logHealthy)noteLogFailure(millis());}
   state = pcstats::DisplayState(millis()); // Waiting grace begins at first paint.
 }
 
 void loop() {
-  // Retry failed flash writes at a bounded rate; never disable logging forever.
-  retryLog(millis());
   // Incoming host commands are independent of HID sensor readings.
   checkCsvCommand();
   PadTelemetryHID::HostFrame name{};
@@ -499,8 +643,9 @@ void loop() {
     if(hostLabel)lv_label_set_text(hostLabel,hostTitle);
   }
   PadTelemetryHID::ClockFrame clock{};
-  if(telemetry.takeClock(clock) && logHealthy){
-    if(!flashLog.timeSync(clock.received,clock.epochMs)) noteLogFailure(clock.received);
+  if(telemetry.takeClock(clock)){
+    recordingClock.receive(clock);
+    queueEvent(pcstats::LOG_TIME_SYNC,clock.received);
   }
   PadTelemetryHID::CableFrame cable{};
   if(telemetry.takeCables(cable)){
@@ -513,9 +658,8 @@ void loop() {
       }
     }
     const uint8_t newlyFaulty=uint8_t(cable.faults&~previousCableFaults);
-    if(newlyFaulty && logHealthy &&
-       !flashLog.event(pcstats::LOG_CABLE_FAULT,cable.received,newlyFaulty))
-      noteLogFailure(cable.received);
+    if(newlyFaulty)queueEvent(pcstats::LOG_CABLE_FAULT,cable.received,newlyFaulty);
+    if(cable.faults!=previousCableFaults)recordingQueue.requestFlush();
     previousCableFaults=cable.faults;
   }
   PadTelemetryHID::Frame frame{};
@@ -523,8 +667,8 @@ void loop() {
   if (telemetry.take(frame)) {
     // This records a PC-service recovery even when the ESP32 never restarted.
     if(everHadTelemetry && (previousTelemetryPhase==pcstats::Phase::Lost ||
-                             previousTelemetryPhase==pcstats::Phase::Asleep) && logHealthy) {
-      if(!flashLog.event(pcstats::LOG_TELEMETRY_RESUMED,frame.received,0)) noteLogFailure(frame.received);
+                             previousTelemetryPhase==pcstats::Phase::Asleep)) {
+      queueEvent(pcstats::LOG_TELEMETRY_RESUMED,frame.received);
     }
     everHadTelemetry=true;
     latest=frame.sample;
@@ -536,16 +680,7 @@ void loop() {
       }
     }
     state.receive(frame.sample,frame.received); // Six core channels control live status.
-    if(history.record(latest,frame.received) && logHealthy){
-      if(!flashLog.sample(latest,frame.received)) noteLogFailure(frame.received);
-      else if((latest.valid&0xC0) &&
-              (!lastCableLogMs || uint32_t(frame.received-lastCableLogMs)>=15000u ||
-               uint8_t(latest.valid&0xC0)!=lastCableLogValid)){
-        if(!flashLog.sampleCables(latest,frame.received)) noteLogFailure(frame.received);
-        else{lastCableLogMs=frame.received?frame.received:1;
-             lastCableLogValid=uint8_t(latest.valid&0xC0);}
-      }
-    }
+    if(history.record(latest,frame.received))queueSample(latest,frame.received);
     updated=true;
   }
   bool namesChanged=false;
@@ -567,14 +702,16 @@ void loop() {
   auto phase = state.poll(now);
   cableGap.update(latest,phase==pcstats::Phase::Live && seenCables &&
                   pcstats_ext::fresh(now,lastCables.received),now);
-  if(cableGap.warning()&&!previousGapWarning && logHealthy &&
-     !flashLog.event(pcstats::LOG_CABLE_GAP,now,cableGap.gap()))noteLogFailure(now);
+  if(cableGap.warning()&&!previousGapWarning)queueEvent(pcstats::LOG_CABLE_GAP,now,cableGap.gap());
+  if(cableGap.warning()!=previousGapWarning)recordingQueue.requestFlush();
   previousGapWarning=cableGap.warning();
   if(everHadTelemetry && previousTelemetryPhase==pcstats::Phase::Live &&
-     (phase==pcstats::Phase::Lost || phase==pcstats::Phase::Asleep) && logHealthy) {
-    if(!flashLog.event(pcstats::LOG_TELEMETRY_LOST,now,0)) noteLogFailure(now);
+     (phase==pcstats::Phase::Lost || phase==pcstats::Phase::Asleep)) {
+    queueEvent(pcstats::LOG_TELEMETRY_LOST,now);
   }
   previousTelemetryPhase=phase;
+  // Runs even in standby, with the display backlight off.
+  serviceRecording(now);
   touch.pollCalibration();
   if (phase == pcstats::Phase::Asleep && !touch.calibrating()) {
     // Keep USB alive, but perform no LVGL work until a fresh frame wakes us.

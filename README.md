@@ -5,8 +5,10 @@
 **Project:** [PC Stats Display](https://github.com/eddwatts/PC-Stats-Display)  
 **Optional companion:** [PC Mini IPMI](https://github.com/eddwatts/PC-Mini-IPMI)
 
-## New in this preview (display v0.6.3 / service v0.3.10)
+## New in this preview (display v0.6.3-preview.3 / service v0.3.10)
 
+- Preview 3: automatic SD recording with rolling 30 UTC-day retention; no-card fallback to the existing ~12-hour flash journal. Samples are buffered for 60 seconds, with immediate drain on telemetry loss after six seconds, cable faults or warnings, and explicit export. No partition changes from preview 2.
+- USB recording diagnostics and daily CSV download are included in the updated [exporter](firmware/Export-PCStatsCsv.ps1). See [preview 3 storage notes](firmware/README.md#preview-3-storage) for commands, limits and testing.
 - Host computer name replaces `PC STATUS` when the service is connected.
 - `LIVE` and touch controls are grouped at the upper-right.
 - Optional GPU cable A/B temperatures from an attached PC Mini IPMI appear only while fresh (under 5 seconds) in the
@@ -23,7 +25,7 @@
 - With **both** working sensors, the display warns after an A/B temperature difference lasts ten seconds. With no calibration, the threshold is 15 °C. The comparison is advisory and **never commands a shutdown**.
 - Calibrate a known-normal card under typical load using `cablebaseline` on the display's USB CDC port. This saves the measured absolute A/B difference in NVS. After calibration, the alert threshold is the larger of 15 °C or baseline + 8 °C. Use `cablestatus` to inspect and `cablebaseline clear` to reset.
 - A new `cable_fault` / `cable_gap_warning` event is included in the existing 14-column flash CSV. Temperature measurements are still stored in Celsius.
-- Touch graphs show a thin line **without dots at every sample**. The tap-to-inspect marker still works.
+- Touch graphs explicitly hide the LVGL sample markers using the INDICATOR style; the series is a 2-pixel line. Tap-to-inspect still shows the original reading.
 - Mini IPMI's thermal shutdown is a separate, optional controller feature; do not rely on it until the external wiring and emergency actions have been bench-tested.
 
 ## Features
@@ -90,7 +92,7 @@ The ESP32 always stores **uptime and boot sequence**. With service v0.3.10 conne
 
 ## Repository contents
 
-- `firmware/` — ESP32 PlatformIO source v0.6.3, host-side tests and USB CSV export.
+- `firmware/` — ESP32 PlatformIO source v0.6.3-preview.3, host-side tests and USB CSV export.
 - `sensor-service.version` — pinned shared service version.
 - `installer/` — compatibility wrapper for the canonical service-only installer.
 - `docs/` — detailed firmware and Windows service notes.
