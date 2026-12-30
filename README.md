@@ -1,113 +1,158 @@
 # PC Stats Display
 
-**A standalone ESP32-S3 PC hardware-monitoring display with touchscreen graphs, persistent logging and USB CSV export.** It does not need a PC Mini IPMI board or the full EmojiPad desktop suite.
+**A standalone ESP32-S3 PC hardware monitor with live gauges, touchscreen history graphs and local incident recording.** It connects over USB or optionally Wi-Fi and needs only the lightweight shared Windows telemetry service — no EmojiPad Studio, tray application, cloud account or Mini IPMI board.
 
-**Project:** [PC Stats Display](https://github.com/eddwatts/PC-Stats-Display)  
-**Optional companion:** [PC Mini IPMI](https://github.com/eddwatts/PC-Mini-IPMI)
+[USB Web Flasher](https://eddwatts.github.io/ESP32-Web-Flasher/) · [Sensor Service releases](https://github.com/eddwatts/PC-Stats-SensorService/releases) · [Firmware documentation](firmware/README.md)
 
-## New in this preview (display v0.6.3-preview.3 / service v0.3.10)
+ > **Current development source: v0.6.4-preview.5**. Hybrid USB identity requires PC Stats Sensor Service **0.3.12 or newer**. Native builds and physical tests remain pending. The Web Flasher catalog is the source of truth for published binaries.
 
-- Preview 3: automatic SD recording with rolling 30 UTC-day retention; no-card fallback to the existing ~12-hour flash journal. Samples are buffered for 60 seconds, with immediate drain on telemetry loss after six seconds, cable faults or warnings, and explicit export. No partition changes from preview 2.
-- USB recording diagnostics and daily CSV download are included in the updated [exporter](firmware/Export-PCStatsCsv.ps1). See [preview 3 storage notes](firmware/README.md#preview-3-storage) for commands, limits and testing.
-- Host computer name replaces `PC STATUS` when the service is connected.
-- `LIVE` and touch controls are grouped at the upper-right.
-- Optional GPU cable A/B temperatures from an attached PC Mini IPMI appear only while fresh (under 5 seconds) in the
-  display and can be graphed and logged. Both devices still work independently.
-- Windows UTC time is sent to the display so USB CSV logs can include absolute
-  `utc_epoch_ms` timestamps. No network/NTP dependency on the ESP32 is required.
-- The existing HID numeric report, serial enrolment and Mini IPMI safety logic
-  are preserved. Both updated firmware builds and Windows service require real
-  hardware testing before a public stable release.
+## Hybrid preview 5 — USB bootloader from settings
 
-### Thermal fault and cable imbalance warning (preview)
+- Enter USB bootloader from the authenticated web Settings page or touch Home → Preferences → USB firmware update, with confirmation. Non-touch models also accept `bootloader confirm` in the run-mode USB serial terminal.
+- Pending recordings flush first; a backlog that cannot be written cancels the restart after 15 seconds. Settings and flash partitions are unchanged.
+- The TinyUSB HID/CDC port disappears and the ESP32-S3 ROM bootloader may receive a new COM number. Select that port in the corrected Web Flasher, then Update (not Full flash).
+- The accompanying Web Flasher change requests a full watchdog reset on the native S3 ROM USB port after verifying the application and protected regions.
 
-- Mini IPMI now exports `-1` for missing/disabled probes and `-2` for a configured **faulty** probe. The service maps `-2` into an E7 fault bit; the display shows `A FAULT` / `B FAULT` in red instead of hiding it. A stale USB source still expires after five seconds.
-- With **both** working sensors, the display warns after an A/B temperature difference lasts ten seconds. With no calibration, the threshold is 15 °C. The comparison is advisory and **never commands a shutdown**.
-- Calibrate a known-normal card under typical load using `cablebaseline` on the display's USB CDC port. This saves the measured absolute A/B difference in NVS. After calibration, the alert threshold is the larger of 15 °C or baseline + 8 °C. Use `cablestatus` to inspect and `cablebaseline clear` to reset.
-- A new `cable_fault` / `cable_gap_warning` event is included in the existing 14-column flash CSV. Temperature measurements are still stored in Celsius.
-- Touch graphs explicitly hide the LVGL sample markers using the INDICATOR style; the series is a 2-pixel line. Tap-to-inspect still shows the original reading.
-- Mini IPMI's thermal shutdown is a separate, optional controller feature; do not rely on it until the external wiring and emergency actions have been bench-tested.
+## Hybrid preview 4 — local web dashboard
+
+- Optional local browser dashboard, independent per-PC live plots, committed SD/flash CSV downloads, settings and memory/loop diagnostics.
+- Home → Web dashboard / code (or USB `webstatus`) shows the address and per-boot access code. A unique mDNS hostname is advertised.
+- HTTP uses a separate low-priority task; display, USB/multicast ingestion, and shared SPI recording remain on the Arduino loop.
+- Configurable 1/2/5/10/30/60-second target recording interval and 1–30-day SD retention. Existing 60-second batch and six-second loss flush unchanged.
+- Preview 3 fixes the clipped Wi-Fi password and manual SSID keyboards on both touch models.
+- USB and optional Wi-Fi operate simultaneously, with persistent machine IDs, USB-first source arbitration and fallback.
+- Automatic one-time USB-host selection, manual PC switching and remembered last PC.
+- Concurrent per-PC SD recording independent of the displayed PC.
+- One persistent flash owner without SD; old anonymous flash archive remains readable until explicit binding/new generation.
+- Existing partitions, CDC export and on-screen graph functions kept; earlier services still support untagged USB live viewing.
+
+See [preview 4 web interface, performance safeguards and test plan](firmware/WEB.md) and [hybrid setup and flash ownership](firmware/HYBRID.md). Earlier storage documentation below describes the original pre-hybrid implementation; current ownership and backend selection follow the hybrid guide.
 
 ## Features
 
-- Live CPU and GPU temperatures, CPU/GPU load, RAM and VRAM usage on six on-device gauges.
-- Touch graphs with 10 minutes, 30 minutes, 1/3/6 hours and 12 hours of current-boot history on supported touch displays.
-- 12-hour PSRAM history and a circular 960 KiB flash journal holding approximately **13.5 hours at 1 Hz**, including boot and telemetry-loss markers.
-- Recover persistent readings through USB CDC with `getcsv`, or use the included `Export-PCStatsCsv.ps1` script to save checked CSV files.
-- Resistive touchscreen four-point calibration with nonvolatile settings (v0.6.3); source-level tests pass, **physical touch calibration still needs testing**.
-- Works with the independent Rust **`PCStatsSensorService` 0.3.10** on Windows 10/11 x64. No tray app or Studio is necessary.
+- Six gauges: CPU temperature/load, GPU temperature/load, RAM usage and VRAM usage.
+- PC hostname, CPU/GPU model information and vendor-coloured gauges when available.
+- C/R touchscreen graphs with 10m, 30m, 1h, 3h, 6h and 12h current-boot windows, tap-to-inspect, thin line-only plots and peak-preserving temperature bins.
+- Four-point resistive-touch calibration, stored in nonvolatile settings; verify calibration on the actual hardware.
+- Persistent Celsius/Fahrenheit display selection; the telemetry protocol and CSV temperature fields always remain Celsius.
+- Optional GPU connector A/B readings and warning events from PC Mini IPMI. Disabled, stale or absent channels are hidden; configured faulty probes are flagged red.
+- After six seconds without telemetry, core readings become unavailable. The display enters standby after about 15 seconds and wakes when fresh data returns.
+- Independent local recordings, with boot, telemetry loss/resume and cable fault/warning events; USB CSV export does not require the host to have been recording the data itself.
 
-## Supported displays
+## Earlier recording implementation (historical)
 
-Firmware targets the **Guition JC4827W543 N4R8 4.3-inch, 480×272** ESP32-S3 series:
+| Feature | Behaviour |
+| --- | --- |
+| Recording backend | Automatic SD detection at boot |
+| SD retention | Today plus the previous 29 UTC calendar dates |
+| No SD / SD failure | Existing CRC-protected ~12-hour internal flash journal |
+| Normal buffer flush | 60 seconds from the oldest pending sample |
+| Emergency flush | Telemetry lost/resumed, cable faults/warnings, queue high-water mark |
+| On-screen graphs | Up to 12 hours in PSRAM |
+| Storage status | SD LIVE / FL LIVE; USB `logstatus` |
+| CSV | Backend status, date listing, individual days, flash history |
+| Partition table | Unchanged from preview.2 |
 
-| Model | Touch | Display firmware |
+The recorded sample cadence is not reduced to one minute. For example, at a two-second telemetry interval about 30 readings are combined into each normal 60-second flush. The goal is fewer storage transactions, not fewer data points. Flash erase frequency still depends on data volume and ring capacity.
+
+With a compatible FAT32 microSD card fitted, recordings are written to `/pcstats-display-v2` (one CSV per UTC day). The separate unsynchronised file has no invented UTC timestamps; it is not automatically age-pruned. Automatic deletion is limited to recognised old daily files with valid headers and fresh clock information. Each file is limited to 16 MiB. Media failure or reaching that limit switches to flash fallback, carrying pending rows forward where possible. Reboot after fitting/replacing a card; hot insertion/remount is not supported.
+
+If SD is unavailable, the original 960 KiB flash journal retains up to 48,720 base records (about 13.5 hours at 1 Hz before optional records, roughly 12 hours including extras; longer at two-second sampling). New writes are grouped and CRC checked. Previously recorded flash history is still accessible when logging to SD.
+
+**New Run:** touch versions ask for confirmation; N uses `newrun confirm` over USB. In SD mode, this clears live graphs and marks a new run without deleting archived days. In flash mode, it starts a new logical generation and old records are hidden; export first.
+
+Emergency flushing protects the recent buffer when host telemetry stops while the display remains powered. A sudden loss of display power can lose the last uncommitted minute (or more during media faults). A partial SD append can leave an incomplete file and a duplicate prefix across SD and fallback exports; retain the card for recovery, and do not treat a damaged file as complete.
+
+## Supported display boards
+
+Guition JC4827W543 N4R8, ESP32-S3, 4 MiB flash, 8 MiB octal PSRAM, 4.3-inch 480 × 272 NV3041A LCD:
+
+| Board | Touch | PlatformIO environment |
 | --- | --- | --- |
-| `JC4827W543N` | None | `pcstats` |
-| `JC4827W543R` | Resistive XPT2046 | `pcstats_r` |
-| `JC4827W543C` | Capacitive GT911 | `pcstats_c` |
+| JC4827W543N | None | `pcstats` |
+| JC4827W543R | XPT2046 resistive | `pcstats_r` |
+| JC4827W543C | GT911 capacitive | `pcstats_c` |
 
-The R and C versions support touch graphs. The N version displays the gauges, but cannot open graphs by touch. Physical verification varies by board revision; confirm display and pinout before flashing.
+Each has a corresponding `_flipped` environment for a 180° mount. N displays gauges but cannot select graphs via touch. Verify the actual board marking, module and pinout; physical validation varies by model and revision.
 
 ## Getting started
 
-1. Install [PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService/releases), or use current EmojiPad Setup. Both use the same independent Windows service, `PCStatsSensorService`. The standalone installer can replace recognised legacy `EmojiPadSensorService` installations with explicit approval; do not run two providers.
-2. Open the [`firmware/`](firmware/) folder in PlatformIO. Build the appropriate `pcstats`, `pcstats_r` or `pcstats_c` environment. The supplied PowerShell builder is another option.
-3. **Back up the display first:** this firmware reuses the previous SPIFFS partition for its persistent log. Flash the matching partition table, not just an application-only image.
-4. Plug the display into a USB data port. The service transmits sensor telemetry over HID, with a separate CDC serial connection for logging/export.
-5. For the resistive model, use **CAL** or the `calibrate` CDC command and verify each gauge opens the correct graph.
+1. Install [PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService/releases), or use the current EmojiPad setup. Both use the same independent Windows service, `PCStatsSensorService`; no second service is required.
+2. Use the [USB Web Flasher](https://eddwatts.github.io/ESP32-Web-Flasher/) in a compatible desktop Chromium browser. Select **PC Stats Display** and the exact N/R/C board and orientation.
+3. On an already compatible display running the current layout, select **Update** to retain flash history and settings. For a first installation or conversion, back up all data and use the matching **Full flash** image. This firmware intentionally repurposes the former SPIFFS region; conversion can destroy data.
+4. Connect using a USB data cable. HID carries live telemetry; USB CDC exposes diagnostics and CSV export. For R boards, use **CAL** or the `calibrate` serial command and test each gauge.
+5. If fitting an SD card, turn the display off, fit the card and restart. Check the recording backend.
 
-Example log export:
+## CSV export and diagnostics (Windows)
+
+Close other serial monitors and select the display's actual **run-mode** COM port rather than its ROM bootloader port. Replace COM12 below:
 
 ```powershell
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -Status
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -ListDays
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -Date 2026-12-29
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -Date unsynced
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -Sd
+.\firmware\Export-PCStatsCsv.ps1 -Port COM12 -Flash
 .\firmware\Export-PCStatsCsv.ps1 -Port COM12 -OutputPath .\PCStats_Incident.csv
 ```
 
-## Windows sensor service (Rust)
+Default export selects the active backend: the latest SD day or the current flash history. `-Sd` requests the latest SD day; `-Date` selects a UTC day or the unsynchronised file; `-Flash` reads the retained internal journal. The exporter checks completion markers, CSV structure and SD byte counts before saving. It accepts earlier 11- and 14-column flash exports. The daily CSV uses a separate 14-column format. The SD card can also be read directly when safely removed.
 
-The service source, Windows installer and release workflow are maintained in
-[PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService).
-Only one running provider is needed for EmojiPad, PC Stats Display and Mini IPMI.
+Other CDC commands: `getcsv`, `listdays`, `logstatus`, `units`, `celsius`, `fahrenheit`, `calibrate` (R), `newrun confirm`, `cablestatus`, `cablebaseline`, `cablebaseline clear`. See [detailed firmware and storage notes](firmware/README.md#preview-3-storage).
 
-For a local developer build, the compatibility wrapper builds the pinned shared
-source (see [shared build instructions](SHARED-SENSOR-SERVICE.md)):
+The service provides optional UTC clock anchors. Uptime and boot identifiers still distinguish recording sessions without UTC; unknown absolute times remain blank. The live PSRAM graph is current-boot history and does not join older recordings across resets.
+
+## Optional GPU connector monitoring
+
+[PC Mini IPMI](https://github.com/eddwatts/PC-Mini-IPMI) can provide two optional NTC cable temperatures over the shared service. These are independent of the GPU's internal chip temperature.
+
+- A valid pair is compared for sustained imbalance. Without calibration the difference threshold is 15 °C; with calibration it is max(15 °C, baseline + 8 °C), with ten-second persistence.
+- Calibrate only with healthy, stable probes during known-normal conditions. Missing/disabled channels are not treated as zero. Stale cable data expires after about five seconds.
+- The display warning is **advisory only**. It does not trigger a motherboard reset, forced shutdown or PSU trip. Mini IPMI's independent protection requires its own hardware validation and settings.
+
+## Build from source
+
+Install PlatformIO for the pinned ESP32-S3 Arduino toolchain and libraries in [platformio.ini](firmware/platformio.ini). The PowerShell helper builds without flashing unless you explicitly select an upload port:
+
+```powershell
+.\firmware\Build-PCStats.ps1 -Board R
+# Other variants: -Board N / -Board C; add -Flipped for 180 degrees.
+# To stage all six Web Flasher variants:
+.\firmware\Build-PCStats.ps1 -WebFlash
+```
+
+The default sibling flasher checkout is `ESP32-Web-Flasher-Live`. Override with `-WebRepo` if needed. Stage and test before publishing. From the Web Flasher repo, `.\Build-All-WebFirmware.ps1 -Publish` publishes complete validated pending releases without rebuilding; it does not push this project source.
+
+See the [Web Flasher workflow](https://github.com/eddwatts/ESP32-Web-Flasher/blob/main/WEB-FIRMWARE-BUILD.md) for toolchain and release checks. Do not commit temporary build directories or untested binaries.
+
+## Shared Sensor Service
+
+The Windows 10/11 x64 service is maintained at [PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService). Its canonical name is `PCStatsSensorService`. The installer can migrate recognised legacy `EmojiPadSensorService` installations with explicit approval, preserving configuration and Mini IPMI registration. Do not run both.
+
+Use the current shared Sensor Service (0.3.12 or newer; 0.3.13 recommended for friendly names). The compatibility installer wrapper builds the pinned canonical installer; ensure that its version pin is current before use:
 
 ```powershell
 .\installer\Build-Installer.ps1
 ```
 
-This resolves the `sensor-v0.3.10` tag, runs the canonical build, then copies
-`PC-Stats-SensorService-Setup-0.3.10-win-x64.exe` and its SHA-256 checksum to
-`installer/output/`. Rust MSVC, Visual Studio C++ Build Tools and Inno Setup
-6.3+/7 are required. For ordinary installation use the shared release's
-standalone installer; no Studio or tray is required.
+See [shared-service instructions](SHARED-SENSOR-SERVICE.md) or use the standalone release. Optional official signed PawnIO supports CPU temperature where compatible; driver-free monitoring is available.
 
-The new installer can migrate known legacy Rust services while preserving
-configuration and Mini IPMI registration. Unknown/custom registrations or
-two existing service names require manual review.
+## Test status and repository
 
-## Logging limitation
+- Earlier preview: live display, resistive touch and approximately five hours of stored data exercised. Serial-port reopening required a reboot in one developer test; plug/unplug and export ownership remain worth testing.
+- Preview.3 portable tests: batched flash writes, torn-write recovery, dates, retention and SD-failure fallback passed.
+- Still required: N/R/C physical testing, shared SPI/touch during SD writes, timeout/flush on host loss, real SD rollover, Windows exporter, multi-device and longer soak tests.
 
-The ESP32 always stores **uptime and boot sequence**. With service v0.3.10 connected, it also receives optional **UTC time anchors**, allowing `getcsv` to include `utc_epoch_ms` for samples with a valid anchor. Without time synchronisation, those CSV timestamps are blank. Time sync does not establish how long power was absent between boots, and the current-boot graph does not join histories across resets. Raw log values and CSV temperature columns remain Celsius regardless of display units.
+`firmware/` contains the source, partition table, test suite and CSV exporter. `installer/` is the canonical service build wrapper, `sensor-service.version` pins the service, and `docs/` contains supplementary instructions.
 
-## Repository contents
+Run `sh firmware/tests/run_tests.sh` from a compatible shell for portable tests. These do not replace real flash/power/SD/USB tests.
 
-- `firmware/` — ESP32 PlatformIO source v0.6.3-preview.3, host-side tests and USB CSV export.
-- `sensor-service.version` — pinned shared service version.
-- `installer/` — compatibility wrapper for the canonical service-only installer.
-- `docs/` — detailed firmware and Windows service notes.
+## Related projects
 
-## Safety and status
+- [EmojiPad](https://github.com/eddwatts/emoji-pad) — full touchscreen emoji keyboard, macro controller, OBS and monitoring.
+- [PC Mini IPMI](https://github.com/eddwatts/PC-Mini-IPMI) — independent Wi-Fi/Matter PC controller and optional cable sensing.
+- [PC Stats Sensor Service](https://github.com/eddwatts/PC-Stats-SensorService) — shared telemetry provider.
+- [ESP32 Web Flasher](https://github.com/eddwatts/ESP32-Web-Flasher) — [browser installer](https://eddwatts.github.io/ESP32-Web-Flasher/).
 
-This is a developer/hobbyist release. The USB telemetry service does not operate motherboard power/reset. Never load unsigned or untrusted kernel drivers to obtain CPU temperatures; the signed PawnIO driver is optional. A new flash partition table can destroy existing data on the display. Windows builds, service lifecycle operations and real hardware behaviour require Windows hardware testing.
-
-Project software is [MIT licensed](LICENSE); third-party modules, driver and dependencies retain their original licences. Read the [shared service third-party notices](https://github.com/eddwatts/PC-Stats-SensorService/blob/main/installer/THIRD_PARTY.md).
-
-### Display temperature units (v0.6.3)
-
-The standalone display defaults to Celsius. Send `fahrenheit` or `celsius` on
-its USB CDC serial port to select the display unit, and `units` to check it.
-The preference survives reboot. The core sensor protocol, historical records,
-CSV and PC Mini IPMI temperature protection **always remain Celsius**.
-Optional GPU cable buttons are hidden when their readings are missing or stale
-rather than occupying space with dashes.
+Original project software: [MIT](LICENSE). Dependencies and optional drivers retain their own licences; see the [shared service third-party notices](https://github.com/eddwatts/PC-Stats-SensorService/blob/main/installer/THIRD_PARTY.md).

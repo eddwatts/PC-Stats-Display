@@ -1,6 +1,33 @@
-# PC Stats Display v0.6.3-preview.3 — graphs, touch calibration and persistent flight recorder
+# PC Stats Display v0.6.4-preview.5 — local web dashboard and hybrid recorder
 
 **Source update** based on the v0.5.1 build-fix package. The original six-reading HID packet remains unchanged. Three optional metadata messages (hostname, UTC, cable temperatures) require the updated Rust service. The existing USB HID + CDC composite device and all six gauges remain.
+
+## Preview 5 — USB firmware update without opening the case
+
+The authenticated web Settings page and touch Preferences have an explicit
+USB bootloader confirmation. USB CDC also accepts `bootloader` (instructions)
+and `bootloader confirm` (request). Pending recording buffers are flushed with
+a bounded waiting period; a failed flush cancels the request. The ROM loader
+uses a different USB interface and can enumerate as a different COM port.
+Select the new port manually in the no-erase Web Flasher. See WEB.md for
+the workflow and checks. The partition table, USB telemetry and storage
+formats are unchanged.
+
+## Preview 4 — retained behavior
+
+See [WEB.md](WEB.md) for the local HTTP interface, code, recording options,
+performance design, limitations and hardware test plan. Preview 4 retains
+the same flash layout, USB protocol, calibration, Wi-Fi settings and record
+formats. Use application-only Update with the corrected no-erase flasher.
+
+## Preview 3 — retained Wi-Fi keyboard fix
+
+Wi-Fi and hidden-network keyboards now explicitly align to the bottom of the 480×272 overlay; all rows fit without the erroneous 84-pixel offset. USB/Wi-Fi recording, settings and partition layout are unchanged.
+
+Read [HYBRID.md](HYBRID.md) for current Wi-Fi, USB identity, auto-selection,
+SD and flash ownership, migration and test instructions. The preview 3
+historical storage notes below describe the former USB-only backend;
+the current hybrid firmware uses ID-bound recordings in both transports.
 
 ## Preview 3 storage
 

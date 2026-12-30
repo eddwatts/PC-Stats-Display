@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC Stats Display</title>
+<style>
+:root{color-scheme:dark;--bg:#111722;--panel:#1c2534;--line:#334159;--text:#eaf1fc;--muted:#9aabc2;--blue:#70b9ff;--green:#57d5a0;--red:#ff8787}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:22px}header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{font-size:24px;margin:0}h2{font-size:18px;margin:0 0 14px}h3{font-size:15px;margin:0 0 8px}p{margin:8px 0;color:var(--muted);line-height:1.5}small,.muted{color:var(--muted)}nav{display:flex;gap:8px;margin:20px 0;flex-wrap:wrap}button,select,input{font:inherit;color:var(--text);background:#172030;border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}button{cursor:pointer}button:hover{border-color:var(--blue)}button.primary,button[aria-current="page"]{background:#265e9d;border-color:#488cce;color:#fff}button:disabled{opacity:.5;cursor:wait}input[type=checkbox]{width:18px;height:18px;accent-color:#589efa}label{display:block;color:var(--muted);margin:12px 0 5px}input,select{max-width:100%}input[type=text],input[type=password]{width:100%}.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:18px;margin:12px 0}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.row>*{min-width:0}.between{justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px}.metric{padding:16px;border:1px solid var(--line);border-radius:10px;background:#16202e}.value{font-size:28px;font-weight:650;letter-spacing:-.5px;margin:12px 0}.bar{height:5px;background:#303d51;border-radius:4px;overflow:hidden}.bar>span{display:block;height:100%;background:var(--blue);width:0}.online{color:var(--green)}.warning{color:var(--red)}.status{min-height:24px;color:var(--muted);overflow-wrap:anywhere}.status.error{color:var(--red)}.tag{background:#273c51;border-radius:20px;padding:5px 10px;font-size:12px;color:#cce7ff}.table{width:100%;border-collapse:collapse;table-layout:fixed}.table td,.table th{padding:9px 6px;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}.table td:last-child,.table th:last-child{text-align:right}.kv{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0}.kv dt,.kv dd{padding:9px 0;border-bottom:1px solid var(--line);margin:0;overflow-wrap:anywhere}.kv dd{text-align:right}.chart{width:100%;height:284px;display:block;border:1px solid var(--line);border-radius:8px;background:#131d29}.checklist{max-height:240px;overflow:auto}.checklist label{display:flex;align-items:center;gap:10px;color:var(--text)}a{color:var(--blue)}[hidden]{display:none!important}#login{max-width:470px;margin:50px auto}#pcSelect{min-width:200px;max-width:100%}.empty{color:var(--muted);padding:20px;text-align:center}.spaced{margin-top:16px}@media(max-width:550px){main{padding:14px}.panel{padding:14px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{padding:12px}.value{font-size:23px}.chart{height:230px}}
+</style></head>
+<body><main>
+<header><div><h1>PC Stats Display</h1><p id="device">Local telemetry monitor</p></div><div class="row"><span id="connection" class="tag">Not connected</span><button id="logout" hidden>Lock</button></div></header>
+<section id="login" class="panel"><h2>Connect to your display</h2><p>Find the access code under Home → Web dashboard / code, or send <strong>webstatus</strong> over USB serial. It changes after a reboot.</p><label for="key">Access code</label><input id="key" type="password" autocomplete="off" maxlength="16" spellcheck="false"><button id="connect" class="primary spaced">Connect</button><p>Local network only. HTTP is not encrypted.</p></section>
+<div id="app" hidden>
+<nav aria-label="Pages"><button data-page="dashboard" aria-current="page">Dashboard</button><button data-page="graphs">Graphs</button><button data-page="recordings">Recordings</button><button data-page="settings">Settings</button><button data-page="diagnostics">Diagnostics</button></nav>
+<div class="panel row between"><div><label for="pcSelect">Browser computer</label><select id="pcSelect"></select><p id="source"></p></div><button id="showPC">Show on physical display</button></div>
+<section id="dashboard" class="page"><div class="panel"><div class="row between"><h2>Live readings</h2><span id="recordTag" class="tag">—</span></div><p id="models"></p><div id="metrics" class="grid"></div><p id="traffic"></p><p>Power/wattage is not available in the current display telemetry protocol.</p><p id="fault" class="warning"></p></div></section>
+<section id="graphs" class="page" hidden><div class="panel"><div class="row between"><h2>Current boot history</h2><div class="row"><select id="metric" aria-label="Metric"></select><select id="range" aria-label="Time range"><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option><option value="180">3 hours</option><option value="360">6 hours</option><option value="720">12 hours</option></select><button id="refreshGraph">Refresh</button></div></div><canvas id="trend" class="chart" aria-label="Live trend line chart"></canvas><p id="trendNote">Current boot, 30-second averages. Missing readings remain gaps.</p></div></section>
+<section id="recordings" class="page" hidden><div class="panel"><div class="row between"><h2>Stored recordings</h2><button id="listArchives">Refresh archives</button></div><p id="backend"></p><div id="sdSection"><label for="archivePC">SD archive computer (including offline PCs)</label><select id="archivePC"></select><button id="listDays">List days</button><table class="table"><thead><tr><th>UTC date</th><th>Size</th><th>Actions</th></tr></thead><tbody id="days"></tbody></table><p id="archiveNote"></p></div><div id="flashSection" class="spaced"><h3>Internal flash archive</h3><p id="flashOwner"></p><div class="row"><button id="downloadFlash">Download CSV</button><button id="graphFlash">View graph</button></div></div><button id="cancelDownload" hidden class="spaced">Cancel download</button><p>Downloads contain committed data; the current 60-second recording buffer is not forced to write. No records are deleted by export.</p></div><div id="archiveGraphPanel" class="panel" hidden><div class="row between"><h2 id="archiveGraphTitle">Recording graph</h2><select id="archiveMetric" aria-label="Archive metric"></select></div><canvas id="archiveChart" class="chart" aria-label="Archived recording line chart"></canvas><p id="archiveGraphNote"></p></div></section>
+<section id="settings" class="page" hidden><div class="cards"><div class="panel"><h2>Recording</h2><label for="recordMode">Recording mode</label><select id="recordMode"></select><button id="saveRecord">Apply</button><div id="recordList" class="checklist"></div><p id="recordNote"></p><label for="interval">Target sample interval</label><select id="interval"><option value="1">1 second</option><option value="2">2 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select><button id="saveInterval">Save</button><label for="retention">SD retention (days)</label><input id="retention" type="number" min="1" max="30" value="30"><button id="saveRetention">Save</button><p>SD age pruning needs valid device time. Reducing retention can delete old days.</p></div>
+<div class="panel"><h2>Display preferences</h2><div id="prefs" class="checklist"></div><h2 class="spaced">Time sync</h2><label for="ntp">NTP server (blank disables)</label><input id="ntp" type="text" maxlength="63" placeholder="pool.ntp.org"><button id="saveNtp" class="spaced">Save and restart</button><p>Recordings are flushed before a restart.</p></div>
+<div class="panel"><h2>Wi-Fi</h2><p id="wifiCurrent"></p><label for="ssid">New network SSID</label><input id="ssid" type="text" maxlength="32"><label for="password">New password (blank for open Wi-Fi)</label><input id="password" type="password" maxlength="64" autocomplete="new-password"><button id="saveWifi" class="spaced">Change network and restart</button><button id="offWifi" class="spaced">Disable Wi-Fi</button><p>Credentials are sent over unencrypted HTTP. Use physical Wi-Fi setup on an untrusted network. Re-enable via touch or USB.</p></div><div class="panel"><h2>USB firmware update</h2><p>Connect a USB data cable. Save recordings and restart into the ROM bootloader. The display and web page will stop; Windows may assign a different COM port.</p><button id="bootloader">Enter USB bootloader</button><p><a href="https://eddwatts.github.io/ESP32-Web-Flasher/" target="_blank" rel="noopener noreferrer">Open ESP32 Web Flasher</a> · select Update, not Full flash.</p><p id="restartState" role="status"></p></div></div></section>
+<section id="diagnostics" class="page" hidden><div class="cards"><div class="panel"><h2>Device and network</h2><dl id="deviceDiag" class="kv"></dl></div><div class="panel"><h2>Memory and recording</h2><dl id="memoryDiag" class="kv"></dl></div><div class="panel"><h2>Web performance</h2><dl id="perfDiag" class="kv"></dl><p>Peak observed loop gap and web work time since boot. A slow SD card can still delay the shared SPI bus.</p></div></div><div class="panel"><h2>Firmware update</h2><p>Connect the display to your PC over USB and choose the matching PC Stats Display board, orientation and Update mode. Back up important recordings first.</p><a href="https://eddwatts.github.io/ESP32-Web-Flasher/" target="_blank" rel="noopener noreferrer">Open ESP32 Web Flasher</a></div></section>
+</div><p id="message" class="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const names=['CPU temperature','CPU load','GPU temperature','GPU load','RAM usage','VRAM usage','GPU cable A','GPU cable B'];
+const cols=['cpu_temp_c','cpu_load_pct','gpu_temp_c','gpu_load_pct','ram_pct','vram_pct','gpu_cable_a_c','gpu_cable_b_c'];
+const temp=i=>[0,2,6,7].includes(i);
+let code='',state=null,busy=false,page='dashboard',viewSlot=null,archiveText='',archiveDate='',activeDownload=null,lastGraph=0;
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const msg=(text,bad=false)=>{$('message').textContent=text;$('message').classList.toggle('error',bad)};
+const bytes=n=>n===undefined||n===null?'—':n>=1073741824?(n/1073741824).toFixed(2)+' GiB':n>=1048576?(n/1048576).toFixed(2)+' MiB':(n/1024).toFixed(1)+' KiB';
+const set=(id,text)=>$(id).textContent=text;
+function options(select,list,chosen){const previous=chosen??select.value;select.replaceChildren(...list.map(([v,t])=>{let o=el('option',t);o.value=v;return o}));if(list.some(x=>String(x[0])===String(previous)))select.value=previous;}
+for(const id of ['metric','archiveMetric'])options($(id),names.map((n,i)=>[i,n]),0);
+function lock(){code='';state=null;viewSlot=null;archiveText='';sessionStorage.removeItem('pcstats-code');$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;set('connection','Locked');}
+async function api(path,body,signal){
+  const opt={cache:'no-store',headers:{'X-PCStats-Key':code},credentials:'omit',signal};
+  if(body!==undefined){opt.method='POST';opt.body=body;opt.headers['Content-Type']='text/plain;charset=utf-8'}
+  const r=await fetch(path,opt);
+  if(r.status===401){lock();throw Error('Access code missing or expired. Check the display.')}
+  if(!r.ok){let t=await r.text();try{t=JSON.parse(t).error||t}catch{}throw Error(t||('HTTP '+r.status))}
+  return r;
+}
+async function run(f,quiet=false){if(busy)return;busy=true;try{await f();if(!quiet&&$('message').classList.contains('error'))msg('')}catch(e){msg(e.name==='AbortError'?'Download cancelled.':e.message,true);set('connection',state?'Connection interrupted':'Not connected')}finally{busy=false}}
+function host(){return state?.hosts.find(h=>h.slot===viewSlot)}
+function listKV(id,rows){const d=$(id);d.replaceChildren();for(const [k,v]of rows)d.append(el('dt',k),el('dd',String(v)))}
+function render(){
+  set('restartState',state.restart_message||'');$('bootloader').disabled=!!state.restart_pending;
+  set('device',state.hostname+'.local · '+state.version);set('connection',state.restart_pending?'Saving recordings before restart':(state.multicast?'Wi-Fi connected':'Connected · waiting for multicast'));
+  if(!state.hosts.some(h=>h.slot===viewSlot))viewSlot=state.hosts.some(h=>h.slot===state.displayed)?state.displayed:state.hosts[0]?.slot??null;
+  options($('pcSelect'),state.hosts.map(h=>[h.slot,h.name+' · '+h.source+(h.slot===state.displayed?' (display)':'')]),viewSlot);
+  const h=host();$('showPC').disabled=!h?.id||h.slot===state.displayed;set('source',h?h.source+(h.live?' · Live':' · Telemetry unavailable'):'No PCs discovered. Start the sensor service on your LAN or connect USB.');
+  set('models',h?[h.cpu,h.gpu].filter(Boolean).join(' · '):'');
+  set('recordTag',h?.record_error?'Recording error':h?.recording?'Recording this PC':'Not recording this PC');
+  const m=$('metrics');m.replaceChildren();
+  for(let i=0;i<names.length;i++){
+    const val=h?.values[i];const v=val==null?'—':val.toFixed(1)+(temp(i)?' °C':' %');
+    const card=el('div',undefined,'metric'),bar=el('div',undefined,'bar'),fill=el('span');fill.style.width=val==null?'0%':Math.max(0,Math.min(100,val))+'%';bar.append(fill);card.append(el('h3',names[i]),el('div',v,'value'),bar);m.append(card);
+  }
+  set('traffic',h?.down_kib_s!=null||h?.up_kib_s!=null?'Network ↓ '+(h.down_kib_s??'—')+' KiB/s · ↑ '+(h.up_kib_s??'—')+' KiB/s':'Network rate unavailable.');
+  set('fault',h?.faults?'GPU cable probe fault: '+(h.faults&1?'A ':'')+(h.faults&2?'B':''):'');
+  $('sdSection').hidden=!state.sd;$('flashSection').hidden=!state.flash_available;
+  set('backend',state.sd?'SD card · '+bytes(state.sd_bytes)+' nominal capacity':'No SD card · one flash recording owner');
+  set('flashOwner',state.flash_owner?'Owner: '+state.flash_owner:'Previous/unassigned archive. Read only until explicitly assigned on the device.');
+  listKV('deviceDiag',[['Firmware',state.version],['IP',state.ip],['Hostname',state.hostname+'.local'],['SSID',state.ssid],['RSSI',state.rssi+' dBm'],['Uptime',Math.floor(state.uptime_ms/1000)+' s'],['NTP',state.ntp||'Off'],['UTC',state.utc_ms?new Date(state.utc_ms).toISOString():'Not synchronized'],['Multicast',state.multicast?'Joined':'Waiting'],['PCs',state.hosts.length],['Malformed / rejected',state.malformed+' / '+state.rejected]]);
+  listKV('memoryDiag',[['Internal free',bytes(state.internal_free)],['Internal low-water',bytes(state.internal_min)],['Largest internal block',bytes(state.internal_largest)],['PSRAM free / total',bytes(state.psram_free)+' / '+bytes(state.psram_total)],['Firmware image',bytes(state.image_bytes)],['Flash capacity',bytes(state.flash_bytes)],['SD capacity',state.sd?bytes(state.sd_bytes):'None'],['Flash record capacity',state.flash_capacity_records],['Logging',state.log_healthy?'Healthy':'Unavailable or error'],['Queue pending',state.pending],['Dropped rows',state.dropped],['SD write failures',state.write_failures],['Record interval',state.record_interval+' s'],['Retention',state.retention_days+' days']]);
+  listKV('perfDiag',[['HTTP requests',state.requests],['HTTP errors',state.web_errors],['Peak loop gap',state.loop_max_ms+' ms'],['Peak web work',state.web_max_us+' µs'],['Oversized packets',state.oversized]]);
+}
+function settings(){
+  if(!state)return;
+  options($('recordMode'),state.sd?[['off','Off'],['displayed','Displayed PC'],['selected','Selected PCs'],['all','All identified PCs']]:[['off','Off'],['on','Saved flash owner']],state.record_mode);
+  $('interval').value=state.record_interval;$('retention').value=state.retention_days;$('retention').disabled=$('saveRetention').disabled=!state.sd;
+  $('ntp').value=state.ntp;set('wifiCurrent',state.ssid+' · '+state.ip);set('recordNote',state.sd?'Choose all, displayed or explicit PCs.':'Flash records only its existing owner. Assignment requires physical/serial confirmation.');
+  const list=$('recordList');list.replaceChildren();if(state.sd)for(const h of state.hosts.filter(h=>h.id)){
+    const l=el('label'),c=el('input');c.type='checkbox';c.checked=h.selected_record;c.onchange=()=>run(async()=>{await save('toggle='+h.id);settings()});l.append(c,document.createTextNode(h.name+' · '+h.source));list.append(l)
+  }
+  const prefs=$('prefs');prefs.replaceChildren();
+  for(const [k,t] of [['auto_usb','Auto-select newly connected USB PC'],['prefer_usb','Prefer USB when connected'],['remember','Remember last PC']]){
+    const l=el('label'),c=el('input');c.type='checkbox';c.checked=state[k];c.onchange=()=>run(async()=>{await save(k+'='+(c.checked?1:0));settings()});l.append(c,document.createTextNode(t));prefs.append(l);
+  }
+}
+async function status(){state=await(await api('/api/status')).json();render()}
+async function save(command,restart=false){const response=await(await api('/api/settings',command)).json();msg(response.message||'Saved');if(!restart){await status();settings()}else{set('connection','Restarting / reconnecting');$('password').value=''}}
+function draw(canvas,points,span,metric,axis){
+  const ratio=Math.min(window.devicePixelRatio||1,2),w=Math.max(canvas.clientWidth,240),h=Math.max(canvas.clientHeight,200);
+  canvas.width=w*ratio;canvas.height=h*ratio;const c=canvas.getContext('2d');c.scale(ratio,ratio);c.clearRect(0,0,w,h);
+  const p={l:45,r:12,t:14,b:34};const pw=w-p.l-p.r,ph=h-p.t-p.b;
+  let max=100;for(const a of points)if(a[1]!=null&&Number.isFinite(a[1]))max=Math.max(max,Math.ceil(a[1]/20)*20);
+  c.font='12px system-ui';c.fillStyle='#9aabc2';c.strokeStyle='#334159';c.lineWidth=1;
+  for(let i=0;i<=4;i++){let y=p.t+ph*i/4;c.beginPath();c.moveTo(p.l,y);c.lineTo(w-p.r,y);c.stroke();c.fillText(String(Math.round(max*(1-i/4))),5,y+4)}
+  for(let i=0;i<=4;i++){const x=p.l+pw*i/4;c.beginPath();c.moveTo(x,p.t);c.lineTo(x,h-p.b);c.stroke();const t=axis(i/4);c.fillText(t,Math.min(Math.max(x-16,p.l-10),w-48),h-10)}
+  c.strokeStyle='#70b9ff';c.lineWidth=1.7;c.lineJoin='round';c.beginPath();let open=false,have=false;
+  for(const a of points){if(a[1]==null||!Number.isFinite(a[1])){open=false;continue}const x=p.l+Math.max(0,Math.min(1,a[0]/span))*pw,y=p.t+ph*(1-a[1]/max);if(open)c.lineTo(x,y);else c.moveTo(x,y);open=true;have=true}
+  c.stroke();if(!have){c.fillStyle='#9aabc2';c.fillText('No readings in this window',p.l+10,p.t+ph/2)}
+}
+async function graph(){
+  const h=host(),metric=Number($('metric').value),mins=Number($('range').value);
+  let d={span_ms:mins*60000,points:[]};
+  if(h?.id&&h.trend)d=await(await api('/api/trend/'+h.id+'/'+metric+'/'+mins)).json();
+  draw($('trend'),d.points,d.span_ms,metric,f=>f===1?'Now':Math.round((f-1)*mins)+'m');lastGraph=Date.now();
+}
+async function archives(){
+  $('days').replaceChildren();if(!state?.sd)return;
+  const d=await(await api('/api/archives')).json();
+  options($('archivePC'),d.archives.map(a=>[a.id,a.name+' · '+a.id.slice(0,8)]),host()?.id);
+  set('archiveNote',d.truncated?'Directory listing capped at 64 recognised entries. Read the SD card directly for more.':'');
+  if(d.archives.length)await days();else $('days').append(el('tr','No committed SD recordings yet.'));
+}
+async function days(){
+  const id=$('archivePC').value;if(!id)return;
+  const d=await(await api('/api/days/'+id)).json(),body=$('days');body.replaceChildren();
+  for(const r of d.days.sort((a,b)=>b.date.localeCompare(a.date))){
+    const tr=el('tr'),actions=el('td'),dl=el('button','CSV'),g=el('button','Graph');const url='/api/csv/'+id+'/'+r.date;
+    dl.onclick=()=>run(()=>download(url,'PCStats-'+id+'-'+r.date+'.csv',false,r.date));
+    g.onclick=()=>run(()=>download(url,'',true,r.date));actions.append(dl,g);tr.append(el('td',r.date),el('td',bytes(r.bytes)),actions);body.append(tr)
+  }
+  if(d.truncated)set('archiveNote','Date listing capped. Read the card directly for more.');
+}
+async function download(url,filename,graphMode,date){
+  activeDownload=new AbortController();$('cancelDownload').hidden=false;msg(graphMode?'Reading committed archive for graph…':'Downloading committed CSV…');
+  try{
+    const r=await api(url,undefined,activeDownload.signal);
+    // Browser collects the file, not the ESP32. HTTP chunk termination is
+    // required: a cut connection must reject fetch rather than save a partial.
+    if(graphMode){archiveText=await r.text();archiveDate=date;$('archiveGraphPanel').hidden=false;archiveGraph()}
+    else{const b=await r.blob();const href=URL.createObjectURL(b);const a=el('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),5000)}
+    msg('Recording received.');
+  }finally{activeDownload=null;$('cancelDownload').hidden=true}
+}
+function archivePoints(text,date,metric){
+  const lines=text.split(/\r?\n/),head=(lines.shift()||'').split(','),vi=head.indexOf(cols[metric]),ti=head.indexOf('utc_epoch_ms'),ei=head.indexOf('event'),ui=head.indexOf('uptime_ms'),bi=head.indexOf('boot');
+  if(vi<0||ti<0||ei<0)return {points:[],span:1,note:'Unsupported CSV.'};
+  // Use UTC where available; with unsynchronised history, use only the
+  // final boot's uptime so different boots can never be joined.
+  let min=Infinity,max=-Infinity,lastBoot='',hasUtc=false;
+  for(const line of lines){const a=line.split(',');if((a[ei]!=='sample'&&a[ei]!=='cable_sample')||!a[vi])continue;lastBoot=a[bi];const t=Number(a[ti]);if(t>0&&Number.isFinite(t)){hasUtc=true;min=Math.min(min,t);max=Math.max(max,t)}}
+  if(!hasUtc){min=Infinity;max=-Infinity;for(const line of lines){const a=line.split(',');if(a[bi]!==lastBoot||!a[vi]||(a[ei]!=='sample'&&a[ei]!=='cable_sample'))continue;const t=Number(a[ui]);if(Number.isFinite(t)){min=Math.min(min,t);max=Math.max(max,t)}}}
+  if(!Number.isFinite(min)||!Number.isFinite(max))return {points:[],span:1,note:'No samples for this metric.'};
+  if(hasUtc&&/^\d{4}-\d{2}-\d{2}$/.test(date)){min=Date.parse(date+'T00:00:00Z');max=min+86400000}
+  const span=Math.max(max-min,1000),count=240,sums=new Float64Array(count),ns=new Uint32Array(count);
+  for(const line of lines){const a=line.split(',');if((a[ei]!=='sample'&&a[ei]!=='cable_sample')||!a[vi]||(!hasUtc&&a[bi]!==lastBoot))continue;const t=Number(a[hasUtc?ti:ui]),v=Number(a[vi]);if(!Number.isFinite(t)||!Number.isFinite(v)||t<min||t>max)continue;const i=Math.min(count-1,Math.floor((t-min)/span*count));sums[i]+=v;ns[i]++}
+  return {points:Array.from(ns,(n,i)=>[(i+.5)*span/count,n?sums[i]/n:null]),span,min,utc:hasUtc,note:hasUtc?'UTC time; averages per chart bin, missing readings left blank.':'No UTC anchors: latest boot uptime only, not joined across restarts.'};
+}
+function archiveGraph(){
+  const metric=Number($('archiveMetric').value),d=archivePoints(archiveText,archiveDate,metric);
+  set('archiveGraphTitle','Recording: '+archiveDate+' · '+names[metric]);set('archiveGraphNote',d.note);
+  draw($('archiveChart'),d.points,d.span,metric,f=>d.utc?new Date(d.min+d.span*f).toISOString().slice(11,16):Math.round((d.min+d.span*f)/60000||0)+'m');
+}
+async function openPage(name){page=name;for(const p of document.querySelectorAll('.page'))p.hidden=p.id!==name;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-current',b.dataset.page===name?'page':'false');if(name==='graphs')await run(graph);if(name==='recordings')await run(archives);if(name==='settings')settings()}
+$('connect').onclick=()=>run(async()=>{code=$('key').value.trim().toLowerCase();await status();sessionStorage.setItem('pcstats-code',code);$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;$('key').value='';msg('Connected.');});
+$('key').onkeydown=e=>{if(e.key==='Enter')$('connect').click()};
+$('logout').onclick=lock;
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>openPage(b.dataset.page);
+$('pcSelect').onchange=()=>{viewSlot=Number($('pcSelect').value);render();if(page==='graphs')run(graph)};
+$('showPC').onclick=()=>run(async()=>{const h=host();if(h?.id&&confirm('Switch the physical screen? Recording mode Displayed PC will follow it.'))await save('show='+h.id)});
+for(const id of ['metric','range'])$(id).onchange=()=>run(graph);
+$('refreshGraph').onclick=()=>run(graph);$('listArchives').onclick=()=>run(archives);$('listDays').onclick=()=>run(days);$('archivePC').onchange=()=>run(days);
+$('downloadFlash').onclick=()=>run(()=>download('/api/flash.csv','PCStats-flash-'+(state?.flash_owner||'unassigned')+'.csv',false,'Flash'));
+$('graphFlash').onclick=()=>run(()=>download('/api/flash.csv','',true,'Flash'));$('archiveMetric').onchange=archiveGraph;
+$('cancelDownload').onclick=()=>activeDownload?.abort();
+$('saveRecord').onclick=()=>run(()=>save('record='+$('recordMode').value));
+$('saveInterval').onclick=()=>run(()=>save('interval='+$('interval').value));
+$('saveRetention').onclick=()=>run(async()=>{const n=Number($('retention').value);if(n<state.retention_days&&!confirm('Reduce retention? Older dated SD recordings can be permanently deleted.'))return;await save('retention='+n)});
+$('bootloader').onclick=()=>run(async()=>{
+  if(!confirm('Enter USB bootloader? Connect USB data first. Recordings will be flushed; the web page will disconnect. Select the new COM port in Web Flasher and use Update.'))return;
+  await save('bootloader=confirm',true);
+  $('bootloader').disabled=true;set('restartState','Saving recordings; waiting for USB bootloader COM port.');
+});
+$('saveNtp').onclick=()=>run(async()=>{if(confirm('Flush recordings and restart to apply NTP?'))await save('ntp='+$('ntp').value.trim(),true)});
+$('saveWifi').onclick=()=>run(async()=>{if(confirm('Change network after flushing? This page will disconnect.'))await save('wifi\n'+$('ssid').value+'\n'+$('password').value,true)});
+$('offWifi').onclick=()=>run(async()=>{if(confirm('Disable Wi-Fi after flushing? Re-enable using touch or USB.'))await save('wifi=off',true)});
+setInterval(()=>{if(code&&state&&!busy&&document.visibilityState==='visible')run(async()=>{await status();if(page==='graphs'&&Date.now()-lastGraph>15000)await graph()},true)},2500);
+const remembered=sessionStorage.getItem('pcstats-code');if(remembered){$('key').value=remembered;$('connect').click()}
+</script></body></html>
