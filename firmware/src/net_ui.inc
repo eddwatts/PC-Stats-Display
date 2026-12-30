@@ -279,6 +279,12 @@ static void onMenu(lv_event_t* e){
   if(action==18){showMenu(MenuPage::Preferences);return;}
   if(action==22){showMenu(MenuPage::Web);return;}
   if(action==23){showMenu(MenuPage::BootConfirm);return;}
+  if(action==25){
+    const auto next=temperatureUnit==pcstats_units::TemperatureUnit::Celsius?pcstats_units::TemperatureUnit::Fahrenheit:pcstats_units::TemperatureUnit::Celsius;
+    if(exportState==ExportState::Idle&&!webTransferActive&&setTemperatureUnit(next))showMenu(MenuPage::Preferences);
+    else messageMenu("Temperature setting could not be saved");
+    return;
+  }
   if(action==24){
     if(serialSetup==SerialSetup::Idle&&startBootloaderRestart())messageMenu(restartMessage);
     else messageMenu("Display busy; try again");return;
@@ -332,7 +338,7 @@ static void showMenu(MenuPage page){
     char url[80];webAddress(url,sizeof(url));menuLabel(menuRoot,url,10,48,460);
     snprintf(url,sizeof(url),"http://%s.local/",web.hostname());menuLabel(menuRoot,url,10,91,460);
     snprintf(url,sizeof(url),"Access code: %s",web.key());menuLabel(menuRoot,url,10,140,460);
-    menuLabel(menuRoot,"Local trusted Wi-Fi only. Code changes on reboot.\nType the IP address in your browser if .local fails.",10,189,460);
+    menuLabel(menuRoot,"Local trusted Wi-Fi only. Recovery code changes on reboot.\nSet an optional password in web Settings.",10,189,460);
   }else if(page==MenuPage::Scan)menuLabel(menuRoot,"Please wait...",10,60,450);
   else if(page==MenuPage::Networks||page==MenuPage::Pcs||page==MenuPage::RecordPcs){
     menuBody=lv_obj_create(menuRoot);lv_obj_set_pos(menuBody,5,39);lv_obj_set_size(menuBody,470,225);lv_obj_set_style_pad_all(menuBody,0,0);
@@ -363,10 +369,11 @@ static void showMenu(MenuPage page){
     menuLabel(menuRoot,"Old flash generation will be hidden. Export first.\nOnly this PC will be recorded to flash.",10,80,450);
     menuButton("Cancel",10,176,220,48,2);menuButton("Confirm new owner",245,176,220,48,16);
   }else if(page==MenuPage::Preferences){
-    menuButton(netSettings.autoUsb?"Auto-select USB: ON":"Auto-select USB: OFF",10,43,460,46,19);
-    menuButton(netSettings.preferUsb?"Prefer USB: ON":"Prefer USB: OFF",10,98,460,46,20);
-    menuButton(netSettings.remember?"Remember PC: ON":"Remember PC: OFF",10,153,460,46,21);
-    menuButton("USB firmware update",10,209,460,46,23);
+    menuButton(netSettings.autoUsb?"Auto-select USB: ON":"Auto-select USB: OFF",10,39,460,38,19);
+    menuButton(netSettings.preferUsb?"Prefer USB: ON":"Prefer USB: OFF",10,84,460,38,20);
+    menuButton(netSettings.remember?"Remember PC: ON":"Remember PC: OFF",10,129,460,38,21);
+    menuButton(temperatureUnit==pcstats_units::TemperatureUnit::Celsius?"Temperature: Celsius (C)":"Temperature: Fahrenheit (F)",10,174,460,38,25);
+    menuButton("USB firmware update",10,219,460,40,23);
   }else if(page==MenuPage::BootConfirm){
     menuLabel(menuRoot,"Connect the USB data cable to your PC.\nRecordings will be saved; the display will stop.\nSelect the new COM port in ESP32 Web Flasher.\nUse Update mode to keep settings and recordings.",10,49,460);
     menuButton("Cancel",10,195,220,52,18);menuButton("Enter bootloader",245,195,222,52,24);

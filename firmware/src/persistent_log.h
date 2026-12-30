@@ -243,6 +243,12 @@ class PersistentLog {
     return append(row);
   }
 
+  uint32_t newestSequence() const { return activeSeq_; }
+  bool snapshotRef(size_t index,uint32_t generation,uint32_t upper,LogSectorRef& ref) {
+    LogSectorHeader h{};
+    if(index>=sectorCount_||!readHeader(index,h)||h.generation!=generation||logAfter(h.seq,upper))return false;
+    ref={h.seq,static_cast<uint16_t>(index)};return true;
+  }
   // Ordered list of sectors in the current logical run. No old-run data leaks
   // into exports after the New Run generation switch, even after power loss.
   size_t snapshotSectors(LogSectorRef* refs, size_t capacity) {
@@ -272,7 +278,8 @@ class PersistentSnapshot {
   LogSectorRef sectors_[LOG_MAX_SECTORS]{};
   size_t sectorCount_=0, nextSector_=0;
   uint32_t generation_=0;
-  bool loading_=false, complete_=false, failed_=false;
+  bool loading_=false, complete_=false, failed_=false, scanning_=false;
+  size_t nextHeader_=0;uint32_t upperSequence_=0;
 
  public:
   static constexpr size_t MAX_LINE=224;
@@ -282,10 +289,18 @@ class PersistentSnapshot {
   bool begin(PersistentLog& journal) {
     if(!journal.ready() || !destination_ || capacity_<journal.maximumRecords()) return false;
     log_=&journal; count_=0; nextSector_=0;
-    loading_=true; complete_=false; failed_=false;
+    loading_=true; complete_=false; failed_=false; scanning_=false;
     generation_=journal.generation();
     sectorCount_=journal.snapshotSectors(sectors_,LOG_MAX_SECTORS);
     if(!sectorCount_) { loading_=false; complete_=true; }
+    return true;
+  }
+  // Web downloads scan at most the supplied sector budget per loop.
+  bool beginIncremental(PersistentLog& journal) {
+    if(!journal.ready()||!destination_||capacity_<journal.maximumRecords())return false;
+    log_=&journal;count_=sectorCount_=nextSector_=nextHeader_=0;
+    loading_=scanning_=true;complete_=failed_=false;
+    generation_=journal.generation();upperSequence_=journal.newestSequence();
     return true;
   }
   bool loading() const { return loading_; }
@@ -297,6 +312,21 @@ class PersistentSnapshot {
 
   void pump(size_t sectorBudget=2) {
     if(!loading_ || !log_) return;
+    if(scanning_){
+      if(log_->generation()!=generation_){failed_=true;loading_=false;return;}
+      for(size_t budget=sectorBudget;budget&&nextHeader_<log_->sectorCount();--budget){
+        LogSectorRef r{};
+        if(log_->snapshotRef(nextHeader_++,generation_,upperSequence_,r))sectors_[sectorCount_++]=r;
+      }
+      if(nextHeader_!=log_->sectorCount())return;
+      for(size_t i=1;i<sectorCount_;++i){
+        const auto item=sectors_[i];size_t j=i;
+        while(j&&logAfter(sectors_[j-1].seq,item.seq)){sectors_[j]=sectors_[j-1];--j;}sectors_[j]=item;
+      }
+      scanning_=false;
+      if(!sectorCount_){loading_=false;complete_=true;}
+      return;
+    }
     while(sectorBudget-- && nextSector_<sectorCount_) {
       const auto& sector=sectors_[nextSector_++];
       if(!log_->readSector(sector.index)) { failed_=true; break; }

@@ -1,6 +1,24 @@
-# PC Stats Display v0.6.4-preview.5 — local web dashboard and hybrid recorder
+# PC Stats Display v0.6.4-preview.6 — local web dashboard and hybrid recorder
 
 **Source update** based on the v0.5.1 build-fix package. The original six-reading HID packet remains unchanged. Three optional metadata messages (hostname, UTC, cable temperatures) require the updated Rust service. The existing USB HID + CDC composite device and all six gauges remain.
+
+## Preview 6 — display units and persistent web password
+
+A single saved Celsius/Fahrenheit setting, available in touch Preferences,
+web Settings and the existing serial commands `celsius`, `fahrenheit` and
+`units`. Screen readings, graph axes and inspections and web display values
+change without a reboot. Data in API trends, telemetry, SD, flash and CSV
+always remains Celsius. Warning thresholds and gauge fill remain based on
+the same raw temperatures.
+
+Web Settings → Web access password accepts an optional unique password.
+Sign in with it instead of acquiring the changing recovery code after every
+reboot. It is case-sensitive; use 12–64 printable ASCII characters, no leading
+or trailing spaces. The web interface stores only a salted verifier in NVS.
+The original per-boot physical or USB recovery code remains available and
+can be used to change or remove a forgotten password. No default password.
+Password changes invalidate browser sessions. See WEB.md for local-network
+security limitations and the test plan.
 
 ## Preview 5 — USB firmware update without opening the case
 

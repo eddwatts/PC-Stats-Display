@@ -17,8 +17,8 @@ static void webAddress(char* out,size_t cap){
 }
 static void webPrintStatus(){
   char addr[80];webAddress(addr,sizeof(addr));
-  statsCdc.printf("WEB ready=%d %s host=%s.local key=%s requests=%lu errors=%lu loop_max_ms=%lu web_max_us=%lu\r\n",
-    int(web.ready()),addr,web.hostname(),web.key(),(unsigned long)web.requests(),(unsigned long)web.errors(),
+  statsCdc.printf("WEB ready=%d %s host=%s.local key=%s password_configured=%d requests=%lu errors=%lu loop_max_ms=%lu web_max_us=%lu\r\n",
+    int(web.ready()),addr,web.hostname(),web.key(),int(web.passwordConfigured()),(unsigned long)web.requests(),(unsigned long)web.errors(),
     (unsigned long)webLoopMaxMs,(unsigned long)webWorkMaxUs);
   statsCdc.printf("WEB logging_interval_s=%u sd_retention_days=%u transfer=%d internal_free=%u psram_free=%u\r\n",
     unsigned(webConfig.interval),unsigned(webConfig.retention),int(webTransferActive),
@@ -68,10 +68,12 @@ static bool webHighWater(){return recordingQueue.count()>160||netRecorder.highWa
 static void webStatus(){
   const uint32_t now=millis();
   Json j(web.buffer,pcstats_web::BUFFER_BYTES);
-  j.raw("{\"version\":\"0.6.4-preview.5\",\"hostname\":");j.str(web.hostname());
+  j.raw("{\"version\":\"0.6.4-preview.6\",\"hostname\":");j.str(web.hostname());
   const String ip=WiFi.localIP().toString();
   j.raw(",\"ip\":");j.str(ip.c_str());
   j.raw(",\"ssid\":");j.str(netSettings.ssid);
+  j.raw(",\"temperature_unit\":\"%c\",\"password_configured\":%s",
+    pcstats_units::symbol(temperatureUnit),web.passwordConfigured()?"true":"false");
   j.raw(",\"restart_pending\":%s,\"restart_message\":",modeRestart?"true":"false");j.str(restartMessage);
   j.raw(",\"rssi\":%ld,\"uptime_ms\":%lu,\"utc_ms\":%llu,\"multicast\":%s,\"ntp\":",long(WiFi.RSSI()),(unsigned long)now,(unsigned long long)network.utc(netSettings),network.joined()?"true":"false");
   j.str(netSettings.ntp);
@@ -223,6 +225,8 @@ static void webSettings(const char* cmd){
   if(!strcmp(cmd,"bootloader=confirm")){
     if(startBootloaderRestart()){webOk("Saving recordings. USB bootloader COM port will appear shortly. Open Web Flasher and select Update.");return;}
     webError(409,"Display busy; bootloader not queued.");return;
+  }else if(!strcmp(cmd,"temperature=C")||!strcmp(cmd,"temperature=F")){
+    ok=setTemperatureUnit(cmd[12]=='F'?pcstats_units::TemperatureUnit::Fahrenheit:pcstats_units::TemperatureUnit::Celsius);
   }else if(!strncmp(cmd,"show=",5)){
     int i=pcstats_net::hexId(cmd+5,32)?sources().find(cmd+5):-1;
     if(i>=0&&chooseHost(unsigned(i))){pendingAuto=-1;ok=true;}
@@ -267,9 +271,18 @@ static void webSettings(const char* cmd){
   }
   if(ok)webOk("Saved");else webError(400,"Invalid or unavailable setting; multi-PC recording requires SD.");
 }
+static void webPasswordSetting(){
+  if(modeRestart||exportState!=ExportState::Idle||webTransferActive||serialSetup!=SerialSetup::Idle||networkUiOpen()||touch.calibrating()){webError(409,"Display busy; try again.");return;}
+  const auto action=web.request.passwordAction;
+  const pcstats_web::PasswordRecord next=action==pcstats_web::PasswordAction::Clear?pcstats_web::PasswordRecord{}:web.request.password;
+  if(action==pcstats_web::PasswordAction::None||(action==pcstats_web::PasswordAction::Set&&!next.valid())){webError(400,"Invalid password request.");return;}
+  if(!saveWebPassword(next)){webError(503,"Could not save password; previous access remains valid.");return;}
+  web.setPassword(next);
+  webOk(action==pcstats_web::PasswordAction::Set?"Password saved. Sign in using your new password or the recovery code.":"Password removed. Sign in using the recovery code.");
+}
 static void webRoute(){
   const auto& r=web.request;const char* path=r.path;
-  if(r.post){if(!strcmp(path,"/api/settings"))webSettings(r.body);else webError(404,"Unknown command.");return;}
+  if(r.post){if(!strcmp(path,"/api/settings"))webSettings(r.body);else if(!strcmp(path,"/api/password"))webPasswordSetting();else webError(404,"Unknown command.");return;}
   if(!strcmp(path,"/api/status")){webStatus();return;}
   if(!strcmp(path,"/api/archives")){webScanStart(WebWork::Archives);return;}
   if(!strcmp(path,"/api/flash.csv")){webFlashStart();return;}

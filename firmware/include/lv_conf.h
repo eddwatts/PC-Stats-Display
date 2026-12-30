@@ -21,6 +21,8 @@
 #define LV_USE_LOG 0
 #define LV_USE_ARC 1
 #define LV_USE_CHART 1
+#define LV_USE_TEXTAREA 1
+#define LV_USE_KEYBOARD 1
 
 // No emoji decoder/cache or compressed tile assets.
 #define LV_USE_LZ4             0

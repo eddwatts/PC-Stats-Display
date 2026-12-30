@@ -1,4 +1,4 @@
-// PC Stats Display 0.6.4 - unified USB/Wi-Fi per-PC recording, preview.5.
+// PC Stats Display 0.6.4 - unified USB/Wi-Fi per-PC recording, preview.6.
 // Existing USB HID telemetry unchanged. Hybrid identity requires Sensor Service 0.3.12.
 #include <Arduino.h>
 #include <FS.h> // Arduino USB framework's transitive header dependency.
@@ -651,7 +651,7 @@ void setup() {
   inspectFlash();netRecorder.begin(sdAvailable,netBoot);netRecorder.configure(webConfig.interval,webConfig.retention);
   if(sdAvailable)webCardBytes=SD.cardSize();
   webImageBytes=ESP.getSketchSize();webFlashBytes=ESP.getFlashChipSize();
-  web.identity();network.begin(netSettings);
+  web.identity();web.setPassword(loadWebPassword());network.begin(netSettings);
   if(netSettings.options.selected[0])strcpy(hostTitle,"WAITING FOR PC");
   else strcpy(hostTitle,"SELECT PC");
   if(hostLabel)lv_label_set_text(hostLabel,hostTitle);

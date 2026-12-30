@@ -6,7 +6,7 @@ constexpr uint32_t FIRST_DAY=18262,LAST_DAY=47482,MAX_BYTES=16u*1024u*1024u,RETE
 constexpr size_t LINE=224;
 inline bool validDay(uint32_t d){return d==0||(d>=FIRST_DAY&&d<=LAST_DAY);}
 inline uint32_t dayOf(uint64_t utc){uint64_t d=utc/86400000ULL;return d>=FIRST_DAY&&d<=LAST_DAY?uint32_t(d):0;}
-inline bool expired(uint32_t d,uint32_t today){return d&&validDay(d)&&today&&validDay(today)&&today>=d&&today-d>=RETENTION;}
+inline bool expired(uint32_t d,uint32_t today,uint32_t retention=RETENTION){return d&&validDay(d)&&today&&validDay(today)&&today>=d&&today-d>=retention;}
 inline bool parseName(const char* name,uint32_t& day){
   if(!name)return false;
   const char* slash=strrchr(name,'/');name=slash?slash+1:name;

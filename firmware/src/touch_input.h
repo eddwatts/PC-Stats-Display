@@ -45,6 +45,7 @@
 
 class StatsTouch {
   lv_indev_t* indev_=nullptr;
+  uint32_t lastTouchMs_=0;bool touchedOnce_=false;
   lv_point_t last_{0,0};
   pcstats::RawTouchPoint lastRaw_{0,0};
 #if defined(PCSTATS_TOUCH_RESISTIVE)
@@ -117,6 +118,7 @@ class StatsTouch {
     // While calibrating, we use the controller's raw coordinates and do not
     // send LVGL presses that might activate a gauge behind the overlay.
     const bool touched=!self->calibrating() && self->read();
+    if(touched){self->lastTouchMs_=millis();self->touchedOnce_=true;}
     data->state=touched?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
     data->point=self->last_;
   }
@@ -166,6 +168,7 @@ class StatsTouch {
   }
 
 public:
+  bool recentlyTouched(uint32_t now)const{return touchedOnce_&&uint32_t(now-lastTouchMs_)<30000u;}
   bool calibrated() const {
 #if defined(PCSTATS_TOUCH_RESISTIVE)
     return calibrated_;

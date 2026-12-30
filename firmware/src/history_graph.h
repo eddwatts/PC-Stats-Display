@@ -14,6 +14,7 @@ class HistoryGraph {
   lv_chart_series_t* series_=nullptr;
   bool visible_=false;
   uint8_t sensor_=0;
+  bool detailSelected_=false;uint16_t detailValue_=0;uint32_t detailAge_=0;
   pcstats_units::TemperatureUnit unit_=pcstats_units::TemperatureUnit::Celsius;
   uint32_t rangeMs_ = 600000u; // Open at the last 10 minutes; recording still runs for 12h.
   lv_obj_t* rangeButtons_[6]{};
@@ -49,7 +50,18 @@ class HistoryGraph {
   explicit HistoryGraph(pcstats::History& h):history_(&h) {}
   bool visible() const { return visible_; }
   void setUnit(pcstats_units::TemperatureUnit next) {
-    if(unit_!=next){unit_=next;if(visible_)refresh(lastIds_,millis());}
+    if(unit_!=next){
+      unit_=next;
+      if(visible_){refresh(lastIds_,millis());if(detailSelected_)renderDetail();}
+    }
+  }
+  void renderDetail(){
+    const bool temp=pcstats_units::isTemperature(sensor_);
+    const unsigned seconds=detailAge_/1000;
+    const uint16_t value=temp?pcstats_units::displayTenths(detailValue_,unit_):detailValue_;
+    lv_label_set_text_fmt(detail_,"%u.%u%s  |  %um %02us ago",unsigned(value/10),
+                          unsigned(value%10),temp?(unit_==pcstats_units::TemperatureUnit::Celsius?" C":" F"):"%",
+                          seconds/60,seconds%60);
   }
   void build(lv_obj_t* parent) {
     root_=lv_obj_create(parent);
@@ -157,7 +169,7 @@ class HistoryGraph {
 
   void show(uint8_t sensor, const pad_telemetry::Identities& ids, uint32_t now) {
     if(!root_ || sensor>=8) return;
-    visible_=true; sensor_=sensor;
+    visible_=true; sensor_=sensor;detailSelected_=false;
     lv_label_set_text(heading_,sensorName(sensor_));
     lv_label_set_text(detail_,"Tap graph to inspect a reading");
     lv_obj_add_flag(cursor_,LV_OBJ_FLAG_HIDDEN);
@@ -215,16 +227,11 @@ class HistoryGraph {
     const uint32_t desiredAge=uint32_t((uint64_t(right-x)*rangeMs_)/uint32_t(right-left));
     pcstats::HistoryHit hit{};
     if(!history_->nearest(sensor_,desiredAge,millis(),hit,rangeMs_/(PLOT_POINTS-1)+15000u)) {
-      lv_label_set_text(detail_,"No reading near that time");
+      detailSelected_=false;lv_label_set_text(detail_,"No reading near that time");
       lv_obj_add_flag(cursor_,LV_OBJ_FLAG_HIDDEN);
       return;
     }
-    const bool temp=pcstats_units::isTemperature(sensor_);
-    const unsigned seconds=hit.ageMs/1000;
-    const uint16_t value=temp?pcstats_units::displayTenths(hit.value,unit_):hit.value;
-    lv_label_set_text_fmt(detail_,"%u.%u%s  |  %um %02us ago",unsigned(value/10),
-                          unsigned(value%10),temp?(unit_==pcstats_units::TemperatureUnit::Celsius?" C":" F"):"%",
-                          seconds/60,seconds%60);
+    detailSelected_=true;detailValue_=hit.value;detailAge_=hit.ageMs;renderDetail();
     const uint32_t graphicalAge=hit.ageMs>rangeMs_?rangeMs_:hit.ageMs;
     const int cursorX=left + int(uint64_t(rangeMs_-graphicalAge)*uint32_t(right-left)/rangeMs_);
     lv_obj_set_pos(cursor_,cursorX-1,49);

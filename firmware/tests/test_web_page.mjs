@@ -1,0 +1,53 @@
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const text=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+const js=text.match(/<script>([\s\S]*?)<\/script>/)[1];
+new vm.Script(js); // syntax verification of all browser logic
+const parser=js.slice(js.indexOf('function archivePoints('),js.indexOf('function archiveGraph('));
+const ctx=vm.createContext({});
+vm.runInContext("const cols=['cpu_temp_c','cpu_load_pct','gpu_temp_c','gpu_load_pct','ram_pct','vram_pct','gpu_cable_a_c','gpu_cable_b_c'];\n"+parser,ctx);
+const f=vm.runInContext('archivePoints',ctx);
+const header='segment,boot,uptime_ms,utc_epoch_ms,cpu_temp_c,cpu_load_pct,gpu_temp_c,gpu_load_pct,ram_pct,vram_pct,gpu_cable_a_c,gpu_cable_b_c,event,event_value\r\n';
+const dated=header+'1,00000001,1000,1798502401000,42.1,,,,,,,,sample,0\r\n';
+const result=f(dated,'2026-12-29',0);
+assert(result.utc&&result.span===86400000&&result.points.some(p=>p[1]===42.1)&&result.points.some(p=>p[1]===null));
+const unsynced=header+'0,boot1,1000,,10.0,,,,,,,,sample,0\r\n0,boot2,1000,,50.0,,,,,,,,sample,0\r\n';
+const u=f(unsynced,'unsynced',0);
+assert(!u.utc&&u.points.some(p=>p[1]===50)&&!u.points.some(p=>p[1]===10));
+console.log('PASS web page JS syntax and UTC / unsynced graph isolation');
+
+// Unit presentation is separate from API values and archive parsing.
+const helpers=js.slice(js.indexOf('const temp='),js.indexOf('let code='));
+vm.runInContext(helpers,ctx);
+const displayText=vm.runInContext('displayText',ctx),displayValue=vm.runInContext('displayValue',ctx);
+assert.equal(displayText(42.1,0,'C'),'42.1 °C');
+assert.equal(displayText(42.1,0,'F'),'107.8 °F');
+assert.equal(displayText(100,2,'F'),'212.0 °F');
+assert.equal(displayText(50,6,'F'),'122.0 °F');
+assert.equal(displayText(0,7,'F'),'32.0 °F');
+assert.equal(displayText(37.5,1,'F'),'37.5 %');
+assert.equal(displayText(null,2,'F'),'—');
+assert.equal(displayValue(null,0,'F'),null);
+assert(result.points.some(p=>p[1]===42.1)); // archived CSV stays C
+const labels=[],path=[];
+const drawing={scale(){},clearRect(){},beginPath(){},moveTo(...v){path.push(v)},lineTo(...v){path.push(v)},stroke(){},fillText(t){labels.push(t)}};
+ctx.window={devicePixelRatio:1};
+ctx.state={temperature_unit:'F'};
+ctx.canvas={clientWidth:480,clientHeight:272,getContext:()=>drawing};
+ctx.samples=[[0,0],[5,100],[10,null]];
+vm.runInContext(js.slice(js.indexOf('function draw('),js.indexOf('async function graph(')),ctx);
+vm.runInContext("draw(canvas,samples,10,0,f=>String(f));",ctx);
+assert(labels.includes('°F')&&labels.includes('32')&&labels.includes('220'));
+assert.deepEqual(ctx.samples,[[0,0],[5,100],[10,null]]);
+labels.length=0;ctx.state.temperature_unit='C';
+vm.runInContext("draw(canvas,samples,10,0,f=>String(f));",ctx);
+assert(labels.includes('°C')&&labels.includes('0')&&!labels.includes('°F'));
+labels.length=0;ctx.state.temperature_unit='F';
+vm.runInContext("draw(canvas,samples,10,1,f=>String(f));",ctx);
+assert(labels.includes('%')&&!labels.includes('°F'));
+assert(text.includes('id="webPasswordAgain"')&&text.includes('id="temperature"'));
+assert(js.includes("api('/api/login','',undefined,credential)")&&js.includes("rememberSession(code)"));
+assert(!js.includes("sessionStorage.setItem('pcstats-code'"));
+assert(!js.includes("sessionStorage.setItem('pcstats-password'"));
+console.log('PASS live/archive chart C/F conversion, percentage and null preservation, password session storage');

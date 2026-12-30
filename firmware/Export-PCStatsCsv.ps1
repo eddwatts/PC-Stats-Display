@@ -90,7 +90,7 @@ if ($PSCmdlet.ParameterSetName -eq 'File') {
     $csv=$data.ToString()
 }
 if ($mode -eq 'status') {
-    if ($csv -notmatch '^LOG backend=(SD|FLASH) healthy=[01] sd_mounted=[01] sd_failed=[01] pending=\d+ gaps=\d+ interval_ms=60000 loss_ms=6000\r?\n$') {throw 'Invalid storage status response.'}
+    if ($csv -notmatch '^LOG backend=(SD|FLASH|NONE) healthy=[01] sd_mounted=[01] sd_failed=[01] pending=\d+ gaps=\d+ interval_ms=60000 loss_ms=6000\r?\n$') {throw 'Invalid storage status response.'}
     Write-Output $csv.Trim()
     return
 }

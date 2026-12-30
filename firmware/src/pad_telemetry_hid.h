@@ -5,6 +5,7 @@
 #include "freertos/queue.h"
 #include "telemetry_identity.h"
 #include "extra_telemetry.h"
+#include "machine_identity.h"
 #include <string.h>
 
 // A separate Windows top-level HID collection, sharing the original HID interface
@@ -12,11 +13,11 @@
 // is routed here. Never call LVGL or wait for the main loop from the USB task.
 class PadTelemetryHID final : public USBHIDDevice {
  public:
-  struct Frame { pad_telemetry::Sample sample; uint32_t received; };
-  struct IdentityFrame { pad_telemetry::Identity identity; uint32_t received; };
-  struct HostFrame { pcstats_ext::Hostname hostname; uint32_t received; };
-  using ClockFrame=pcstats_ext::ClockSample;
-  using CableFrame=pcstats_ext::CableSample;
+  struct Frame { pad_telemetry::Sample sample; uint32_t received; pcstats_machine::Tag tag; };
+  struct IdentityFrame { pad_telemetry::Identity identity; uint32_t received; pcstats_machine::Tag tag; };
+  struct HostFrame { pcstats_ext::Hostname hostname; uint32_t received; pcstats_machine::Tag tag; };
+  struct ClockFrame : pcstats_ext::ClockSample {pcstats_machine::Tag tag;};
+  struct CableFrame : pcstats_ext::CableSample {pcstats_machine::Tag tag;};
   PadTelemetryHID() { USBHID::addDevice(this, sizeof(descriptor)); }
   bool begin() {
     queue_=xQueueCreate(1,sizeof(Frame));
@@ -48,13 +49,15 @@ class PadTelemetryHID final : public USBHIDDevice {
     // Advertise compiled protocol support even during early USB enumeration.
     dst[6]=pad_telemetry::IDENTITY_CAP; dst[7]=pad_telemetry::IDENTITY_VERSION;
     dst[8]='X';dst[9]=1; // optional hostname/UTC/cable-temperature capability
+    dst[10]='M';dst[11]=1; // per-sample stable machine ID + connection token
     return pad_telemetry::LENGTH;
   }
   void _onSetFeature(uint8_t id,const uint8_t *src,uint16_t len) override {
     if(id!=pad_telemetry::REPORT_ID || !queue_ || !src || len!=pad_telemetry::LENGTH) return;
+    if(src[0]==pcstats_machine::TYPE){machineAssembler_.push(src,len,millis());return;}
     if(src[0]==pcstats_ext::HOST){
       if(!host_)return;
-      HostFrame frame{};frame.received=millis();
+      HostFrame frame{};frame.received=millis();frame.tag=currentTag_;
       if(hostAssembler_.push(src,len,frame.hostname))xQueueOverwrite(host_,&frame);
       return;
     }
@@ -62,7 +65,7 @@ class PadTelemetryHID final : public USBHIDDevice {
       if(!clock_)return;
       ClockFrame frame{};
       if(pcstats_ext::readClock(src,len,frame)){
-        frame.received=millis();xQueueOverwrite(clock_,&frame);
+        frame.received=millis();frame.tag=currentTag_;xQueueOverwrite(clock_,&frame);
       }
       return;
     }
@@ -70,20 +73,26 @@ class PadTelemetryHID final : public USBHIDDevice {
       if(!cables_)return;
       CableFrame frame{};
       if(pcstats_ext::readCables(src,len,frame)){
-        frame.received=millis();xQueueOverwrite(cables_,&frame);
+        frame.received=millis();frame.tag=currentTag_;xQueueOverwrite(cables_,&frame);
       }
       return;
     }
     if(src[0]==pad_telemetry::IDENTITY_TYPE) {
       if(!namesSupported()) return;
       IdentityFrame identity{}; uint8_t slot=0;
-      identity.received=millis();
+      identity.received=millis();identity.tag=currentTag_;
       if(assembler_.push(src,len,identity.received,slot,identity.identity)) xQueueOverwrite(names_[slot],&identity);
       return;
     }
     Frame f{};
     if(!pad_telemetry::decode(src,len,f.sample)) return;
-    f.received=millis(); xQueueOverwrite(queue_,&f);
+    f.received=millis();
+    machineAssembler_.consume(f.sample.sequence,f.received,f.tag);
+    if(!pcstats_machine::same(currentTag_,f.tag)){
+      hostAssembler_=pcstats_ext::HostnameAssembler{};
+      assembler_=pad_telemetry::IdentityAssembler{};
+    }
+    currentTag_=f.tag;xQueueOverwrite(queue_,&f);
   }
  private:
   // Usage page FF00, application usage 51, report 21, 16-byte feature only.
@@ -94,5 +103,7 @@ class PadTelemetryHID final : public USBHIDDevice {
   QueueHandle_t names_[2]={};
   pad_telemetry::IdentityAssembler assembler_;
   pcstats_ext::HostnameAssembler hostAssembler_;
+  pcstats_machine::Assembler machineAssembler_;
+  pcstats_machine::Tag currentTag_{};
   QueueHandle_t host_=nullptr,clock_=nullptr,cables_=nullptr;
 };

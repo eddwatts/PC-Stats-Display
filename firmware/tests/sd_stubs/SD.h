@@ -24,7 +24,7 @@ struct File {
   int read(){return data&&pos<data->size()?uint8_t((*data)[pos++]):-1;}
   File openNextFile(){
     if(next>=children.size())return {};
-    auto entry=children[next++];File f;f.data=entry.second;f.filename=entry.first;return f;
+    auto entry=children[next++];File f;f.data=entry.second;f.dir=entry.second==nullptr;f.filename=entry.first;return f;
   }
   explicit operator bool()const{return data||dir;}
   bool isDirectory()const{return dir;}
@@ -56,6 +56,7 @@ struct FakeSD {
     if(dirs.count(p)){
       File d;d.dir=true;d.filename=p;
       std::string prefix=std::string(p)+"/";
+      for(const auto& sub:dirs)if(sub.find(prefix)==0&&sub.find('/',prefix.size())==std::string::npos)d.children.push_back({sub,nullptr});
       for(auto& entry:files)if(entry.first.find(prefix)==0&&entry.first.find('/',prefix.size())==std::string::npos)d.children.push_back({entry.first,&entry.second});
       return d;
     }

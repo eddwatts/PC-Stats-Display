@@ -2,6 +2,7 @@
 #include <string>
 #include "web_transport.h"
 #include "web_config.h"
+#include "temperature_units.h"
 #include "net_recording.h"
 #include "source_directory.h"
 #include "flash_owner.h"
@@ -43,6 +44,8 @@ static bool setRecordMode(pcstats_net::RecordMode m,int i=-1){if(!sdAvailable||!
 static bool setFlashRecord(bool yes){netSettings.flashRecord=yes;return true;}
 static bool startModeRestart(const NetSettings& cfg){netSettings=cfg;modeRestart=true;return true;}
 static bool startBootloaderRestart(){++bootRequests;modeRestart=true;strcpy(restartMessage,"Flushing recordings");return true;}
+static pcstats_units::TemperatureUnit temperatureUnit=pcstats_units::TemperatureUnit::Celsius;
+static bool setTemperatureUnit(pcstats_units::TemperatureUnit unit){temperatureUnit=unit;return true;}
 static bool printable(const char* s,size_t max){return strlen(s)<=max;}
 static bool validPassword(const char* s){return strlen(s)==0||strlen(s)>=8;}
 static const char* modeName(pcstats_net::RecordMode m){switch(m){case pcstats_net::RecordMode::Off:return "off";case pcstats_net::RecordMode::All:return "all";case pcstats_net::RecordMode::Selected:return "selected";default:return "displayed";}}
@@ -64,6 +67,20 @@ int main(){
   webSample(0,a,now);
   route("/api/status");assert(web.reply.code==200&&response().find("Test \\\"CPU\\\"")!=std::string::npos&&response().find("42.1,null")!=std::string::npos);
   char path[100];snprintf(path,sizeof(path),"/api/trend/%s/0/10",id);route(path);assert(web.reply.code==200&&response().find("42.1")!=std::string::npos);
+  route("/api/settings","temperature=F");assert(web.reply.code==200&&temperatureUnit==pcstats_units::TemperatureUnit::Fahrenheit);
+  route("/api/status");assert(response().find("\"temperature_unit\":\"F\"")!=std::string::npos&&response().find("42.1,null")!=std::string::npos);
+  route("/api/settings","temperature=X");assert(web.reply.code==400&&temperatureUnit==pcstats_units::TemperatureUnit::Fahrenheit);
+  route("/api/settings","temperature=C");assert(web.reply.code==200&&temperatureUnit==pcstats_units::TemperatureUnit::Celsius);
+  route("/api/password","set\ninvalid");assert(web.reply.code==400&&!web.passwordConfigured());
+  web.reply={};web.request={};web.request.post=true;strcpy(web.request.path,"/api/password");
+  web.request.passwordAction=pcstats_web::PasswordAction::Set;
+  assert(pcstats_web::makePassword("VeryGood TestPassword",web.request.password));
+  webRoute();assert(web.reply.code==200&&web.passwordConfigured()&&loadWebPassword().valid());
+  route("/api/status");assert(response().find("\"password_configured\":true")!=std::string::npos&&response().find("VeryGood")==std::string::npos);
+  web.reply={};web.request={};web.request.post=true;strcpy(web.request.path,"/api/password");
+  web.request.passwordAction=pcstats_web::PasswordAction::Clear;
+  Preferences::failWrites=true;webRoute();assert(web.reply.code==503&&web.passwordConfigured()&&loadWebPassword().valid());
+  Preferences::failWrites=false;webRoute();assert(web.reply.code==200&&!web.passwordConfigured()&&!loadWebPassword().valid());
   route("/api/settings","interval=5");assert(webConfig.interval==5&&web.reply.code==200);
   route("/api/settings","interval=3");assert(webConfig.interval==5&&web.reply.code==400);
   route("/api/settings","retention=14");assert(webConfig.retention==14);

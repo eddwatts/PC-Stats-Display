@@ -69,6 +69,19 @@ int main(int argc, char** argv) {
   uint32_t warningBoot=0;
   assert(format(warningCsv,1,warningBoot).find("cable_fault")!=std::string::npos);
   assert(format(warningCsv,2,warningBoot).find("cable_gap_warning")!=std::string::npos);
+  // Bounded web snapshots: no initial full table scan, logging continues
+  // between header reads and record reads, generation change is detected.
+  MockFlash webRegion(4);PersistentLog webLog;assert(webLog.begin(webRegion));
+  assert(webLog.boot(10,1));assert(webLog.sample(sample(111),1000));
+  std::vector<LogRecord> webRows(4*LOG_RECORDS_PER_SECTOR);
+  PersistentSnapshot webCsv;webCsv.attach(webRows.data(),webRows.size());
+  assert(webCsv.beginIncremental(webLog));assert(webCsv.loading());
+  webCsv.pump(1);assert(webCsv.loading());
+  assert(webLog.sample(sample(222),2000));
+  for(unsigned i=0;i<12&&webCsv.loading();++i)webCsv.pump(1);
+  assert(webCsv.ready()&&!webCsv.failed()&&webCsv.rowCount()==3);
+  assert(webCsv.beginIncremental(webLog));assert(webLog.newRun(3000));webCsv.pump(1);
+  assert(webCsv.failed());
   MockFlash region(4);
   PersistentLog first;
   assert(first.begin(region));

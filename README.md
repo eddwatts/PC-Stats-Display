@@ -4,7 +4,13 @@
 
 [USB Web Flasher](https://eddwatts.github.io/ESP32-Web-Flasher/) · [Sensor Service releases](https://github.com/eddwatts/PC-Stats-SensorService/releases) · [Firmware documentation](firmware/README.md)
 
- > **Current development source: v0.6.4-preview.5**. Hybrid USB identity requires PC Stats Sensor Service **0.3.12 or newer**. Native builds and physical tests remain pending. The Web Flasher catalog is the source of truth for published binaries.
+ > **Current development source: v0.6.4-preview.6**. Hybrid USB identity requires PC Stats Sensor Service **0.3.12 or newer**. Native builds and physical tests remain pending. The Web Flasher catalog is the source of truth for published binaries.
+
+## Hybrid preview 6 — temperature units and persistent web access
+
+- Home → Preferences and web Settings → Display preferences select Celsius or Fahrenheit using the existing persistent display preference. Dashboard values, live and archived graphs and cable temperatures follow it. USB/Wi-Fi telemetry, thermal thresholds, flash/SD history and CSV remain Celsius.
+- Sign in once using the per-boot recovery code, then set a unique optional 12–64-character password in web Settings → Web access password. It survives reboots and compatible application-only updates. Remove or replace it without rebooting. The current physical/USB recovery code remains valid if the password is forgotten.
+- NVS stores a salted password verifier rather than plaintext; the web worker performs PBKDF2-HMAC-SHA256 at sign-in or password change, not each telemetry poll. Browser session tokens expire on reboot or password change. HTTP is still unencrypted; use only a trusted LAN.
 
 ## Hybrid preview 5 — USB bootloader from settings
 

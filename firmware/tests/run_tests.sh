@@ -20,9 +20,9 @@ python3 test_wifi_keyboard_layout.py
 
 c++ -std=c++17 -Wall -Wextra -Werror -I../src test_web_model.cpp -o "$out/test_web_model"
 "$out/test_web_model"
-c++ -std=c++17 -Wall -Wextra -Werror -pthread -I../src -Iweb_stubs test_web_transport.cpp -o "$out/test_web_transport"
+c++ -std=c++17 -Wall -Wextra -Werror -pthread -I../src -Iweb_stubs test_web_transport.cpp -o "$out/test_web_transport" -lcrypto
 "$out/test_web_transport"
-c++ -std=c++17 -Wall -Wextra -Werror -pthread -I../src -Iweb_stubs -Isd_stubs test_web_app.cpp -o "$out/test_web_app"
+c++ -std=c++17 -Wall -Wextra -Werror -pthread -I../src -Iweb_stubs -Isd_stubs test_web_app.cpp -o "$out/test_web_app" -lcrypto
 "$out/test_web_app"
 python3 test_web_page.py
 if command -v node >/dev/null 2>&1; then node test_web_page.mjs; fi
